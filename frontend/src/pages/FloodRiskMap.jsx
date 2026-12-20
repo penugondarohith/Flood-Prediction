@@ -42,6 +42,10 @@ function normalizedRisk(value) {
   return "unknown";
 }
 
+function hasGeometry(feature) {
+  return Boolean(feature?.geometry?.coordinates?.length);
+}
+
 function categoryLabel(category) {
   return {
     high: "HIGH RISK",
@@ -256,12 +260,12 @@ export default function FloodRiskMap() {
     } : current);
   }
 
-  const initialBoundsSelected = !mapData?.selected
-    ? states.find((item) => item.name === stateName)
-    : null;
-  const selectedFeature = mapData?.units?.[0]?.geometry
-    ? mapData.units[0]
-    : initialBoundsSelected;
+  const selectedUnit = mapData?.units?.[0];
+  const selectedFeature = hasGeometry(selectedUnit)
+    ? selectedUnit
+    : districtName
+      ? districts.find((item) => item.name.toLowerCase() === districtName.toLowerCase())
+      : states.find((item) => item.name.toLowerCase() === stateName.toLowerCase());
   const selectedRisk = normalizedRisk(
     mapData?.selected?.risk_category
       || mapData?.units?.find((unit) => unit.geographic_id === selectedFeature?.geographic_id)?.risk_category
@@ -379,7 +383,7 @@ export default function FloodRiskMap() {
                 </Popup>
               </GeoJSON>
             ))}
-            {units.map((unit) => (
+            {units.filter(hasGeometry).map((unit) => (
               <GeoJSON
                 key={unit.geographic_id}
                 data={{ type: "Feature", properties: { name: unit.name }, geometry: unit.geometry }}
@@ -405,6 +409,27 @@ export default function FloodRiskMap() {
                 </Popup>
               </GeoJSON>
             ))}
+            {mapData && hasGeometry(selectedFeature) && !hasGeometry(selectedUnit) && visibleLayers[selectedRisk] && (
+              <GeoJSON
+                key={`selected-boundary-${selectedFeature.geographic_id}`}
+                data={{ type: "Feature", properties: { name: selectedFeature.name }, geometry: selectedFeature.geometry }}
+                style={{
+                  color: RISK_COLORS[selectedRisk],
+                  fillColor: RISK_COLORS[selectedRisk],
+                  fillOpacity: 0.52,
+                  weight: 4,
+                }}
+              >
+                <Popup>
+                  <strong>{selectedFeature.name}</strong>
+                  <br />State: {stateName}
+                  <br />District: {districtName || "Not specified"}
+                  <br />Risk: {categoryLabel(selectedRisk)}
+                  <br />Boundary source: geoBoundaries gbOpen
+                  <br />Risk assessment: {selectedUnit?.missing_data_status || "Unavailable"}
+                </Popup>
+              </GeoJSON>
+            )}
             {historicalEvents.map((event, index) => (
               <CircleMarker
                 key={`historical-${event.event_id || index}-${event.event_date}`}
