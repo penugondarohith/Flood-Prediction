@@ -295,6 +295,8 @@ def test_flood_risk_map_never_fabricates_model_risk(client, monkeypatch):
     assert payload["units"][0]["risk_category"] == "unknown"
     assert payload["overall_district_risk"] == "unknown"
     assert payload["units"][0]["probability"] is None
+    assert "Open-Meteo" not in payload["data_source"]
+    assert payload["units"][0]["environmental_status"] == "UNAVAILABLE"
     assert payload["summary"] == {
         "high": 0,
         "medium": 0,

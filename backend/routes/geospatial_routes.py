@@ -237,6 +237,11 @@ def flood_risk_map():
             "historical": len(events),
             "unknown": 1 if district_risk == "unknown" else 0,
         }
+        data_sources = ["geoBoundaries gbOpen"]
+        if environmental:
+            data_sources.append(environmental["source"])
+        if events:
+            data_sources.append("source-attributed event catalogue")
         return jsonify({
             "status": "AVAILABLE",
             "units": [unit],
@@ -259,7 +264,7 @@ def flood_risk_map():
             "overall_district_risk": district_risk,
             "data_coverage": coverage,
             "latest_assessment": latest_assessment,
-            "data_source": "geoBoundaries gbOpen; Open-Meteo environmental estimates; source-attributed event catalogue",
+            "data_source": "; ".join(data_sources),
             "spatial_crs": "EPSG:4326",
             "timestamp": utc_timestamp(),
         })
