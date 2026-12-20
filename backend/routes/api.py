@@ -13,6 +13,8 @@ SYSTEM_MODULES = {
     "frontendDashboard": "implemented",
     "historicalFloodDetection": "pending",
     "futureFloodPrediction": "pending",
+    "openMeteoEnvironment": "implemented",
+    "trainingPreparation": "implemented",
     "geospatialRiskMapping": "pending",
     "datasetIngestion": "implemented",
     "machineLearningTraining": "pending",
@@ -53,7 +55,7 @@ def health():
     return jsonify({
         "status": "healthy",
         "service": "flask-backend",
-        "phase": 2,
+        "phase": 3,
     })
 
 
@@ -74,7 +76,7 @@ def project_info():
             "geospatial": ["GeoPandas", "Rasterio", "Shapely"],
             "database": ["PostgreSQL", "PostGIS"],
         },
-        "phase": "Phase 2 - Data Collection",
+        "phase": "Phase 3 - Environmental Data Integration",
     })
 
 
@@ -131,7 +133,7 @@ def dataset_detail(dataset_id):
 @api_blueprint.get("/system-status")
 def system_status():
     return jsonify({
-        "phase": 2,
-        "phaseName": "Data Source Identification & Collection",
+        "phase": 3,
+        "phaseName": "Environmental Data Integration & Training Preparation",
         "modules": SYSTEM_MODULES,
     })

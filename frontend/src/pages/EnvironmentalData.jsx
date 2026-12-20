@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 export default function EnvironmentalData() {
   const { data, loading, error } = useApi(api.datasets);
+  const training = useApi(api.trainingSummary);
   const [category, setCategory] = useState("All");
   const categories = ["All", "Rainfall", "Elevation", "Satellite Imagery", "Land Cover", "River Network", "Historical Flood Data"];
   const filtered = useMemo(
@@ -16,6 +17,12 @@ export default function EnvironmentalData() {
     <PageState loading={loading} error={error}>
       <h1 className="text-2xl font-bold text-navy">Environmental Data</h1>
       <p className="mt-2 text-sm text-slate-600">{data.note}</p>
+      <section className="mt-5 grid gap-3 md:grid-cols-4">
+        <div className="rounded bg-white p-4 shadow-sm"><strong>Training observations</strong><p>{training.data?.total_observations ?? 0}</p></div>
+        <div className="rounded bg-white p-4 shadow-sm"><strong>Verified flood</strong><p>{training.data?.verified_flood_labels ?? 0}</p></div>
+        <div className="rounded bg-white p-4 shadow-sm"><strong>Verified non-flood</strong><p>{training.data?.verified_non_flood_labels ?? 0}</p></div>
+        <div className="rounded bg-white p-4 shadow-sm"><strong>Training status</strong><p>{training.data?.available ? "Available" : "Blocked"}</p></div>
+      </section>
       <div className="mt-5 flex flex-wrap gap-2">
         {categories.map((item) => (
           <button

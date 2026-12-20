@@ -167,6 +167,28 @@ For NASA Earthdata downloads, obtain an Earthdata account and set the official E
 
 Deployment is prepared but not claimed complete until actual hosting and verification.
 
+## Phase 3 - Environmental Data Integration
+
+The backend provides real public-environment integration endpoints:
+
+- `GET /api/environment/current`
+- `GET /api/environment/forecast`
+- `GET /api/environment/historical`
+- `GET /api/environment/river-discharge`
+- `GET /api/training-data/summary`
+- `POST /api/training/prepare`
+- `POST /api/training/current-flood`
+- `POST /api/training/future-flood`
+- `POST /api/prediction/current-flood`
+- `POST /api/prediction/future-flood`
+
+Open-Meteo endpoints are tested through the backend. A real `data/processed/training_observations.csv` file is required before training. No verified labels or trained models are claimed in the repository.
+
+See [docs/phase3_environmental_data_integration.md](docs/phase3_environmental_data_integration.md),
+[docs/current_flood_detection.md](docs/current_flood_detection.md),
+[docs/future_flood_prediction.md](docs/future_flood_prediction.md), and
+[docs/training_and_validation_report.md](docs/training_and_validation_report.md).
+
 ## GitHub Readiness
 
 Run:

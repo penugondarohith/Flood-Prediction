@@ -8,9 +8,10 @@ export default function Dashboard() {
   const project = useApi(api.projectInfo);
   const datasets = useApi(api.datasets);
   const status = useApi(api.systemStatus);
+  const training = useApi(api.trainingSummary);
 
-  const loading = health.loading || project.loading || datasets.loading || status.loading;
-  const error = health.error || project.error || datasets.error || status.error;
+  const loading = health.loading || project.loading || datasets.loading || status.loading || training.loading;
+  const error = health.error || project.error || datasets.error || status.error || training.error;
 
   return (
     <PageState loading={loading} error={error}>
@@ -22,10 +23,10 @@ export default function Dashboard() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatusCard title="Backend" value={health.data.status} detail="Connected to Flask API" tone="green" />
-        <StatusCard title="Historical detection" value="Not implemented" detail="Satellite observation module pending" />
-        <StatusCard title="Future prediction" value="Not implemented" detail="ML prediction module pending" />
+        <StatusCard title="Current flood detection" value="Pending verified labels" detail="Satellite/environment integration is not trained" />
+        <StatusCard title="Future flood prediction" value="Pending verified outcomes" detail="No model is claimed available" />
         <StatusCard title="Development phase" value={`Phase ${status.data.phase}`} detail={status.data.phaseName} tone="amber" />
-        <StatusCard title="Dataset readiness" value={`${datasets.data.count} planned sources`} detail="No datasets verified as downloaded" />
+        <StatusCard title="Dataset readiness" value={`${datasets.data.count} identified sources`} detail={`${training.data.verified_flood_labels || 0} verified flood and ${training.data.verified_non_flood_labels || 0} verified non-flood labels`} />
       </div>
 
       <section className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -39,9 +40,9 @@ export default function Dashboard() {
           <h2 className="font-semibold text-navy">Planned Dataset Catalogue</h2>
           <ul className="mt-3 space-y-2 text-sm">
             {datasets.data.datasets.map((dataset) => (
-              <li key={dataset.id} className="flex justify-between border-b border-slate-100 pb-2">
-                <span>{dataset.name}</span>
-                <span className="font-medium capitalize text-amber-700">{dataset.status}</span>
+              <li key={dataset.dataset_id} className="flex justify-between border-b border-slate-100 pb-2">
+                <span>{dataset.dataset_name}</span>
+                <span className="font-medium capitalize text-amber-700">{dataset.download_status}</span>
               </li>
             ))}
           </ul>

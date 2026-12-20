@@ -1,0 +1,9 @@
+{
+  "available": false,
+  "reason": "Training data file is unavailable: data/processed/training_observations.csv",
+  "total_observations": 0,
+  "verified_flood_labels": 0,
+  "verified_non_flood_labels": 0,
+  "unknown_labels": 0,
+  "workflow": "both"
+}

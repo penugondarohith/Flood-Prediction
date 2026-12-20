@@ -7,10 +7,16 @@ try:
     from .config.settings import get_config
     from .routes.api import api_blueprint
     from .utils.errors import register_error_handlers
+    from .routes.environment_routes import environment_blueprint
+    from .routes.training_routes import training_blueprint
+    from .routes.prediction_routes import prediction_blueprint
 except ImportError:
     from config.settings import get_config
     from routes.api import api_blueprint
     from utils.errors import register_error_handlers
+    from routes.environment_routes import environment_blueprint
+    from routes.training_routes import training_blueprint
+    from routes.prediction_routes import prediction_blueprint
 
 
 load_dotenv()
@@ -28,13 +34,16 @@ def create_app(config_name=None):
     CORS(app, resources={r"/api/*": {"origins": allowed_origins}}, supports_credentials=False)
 
     app.register_blueprint(api_blueprint)
+    app.register_blueprint(environment_blueprint)
+    app.register_blueprint(training_blueprint)
+    app.register_blueprint(prediction_blueprint)
     register_error_handlers(app)
 
     @app.get("/")
     def application_info():
         return jsonify({
             "name": "Environmental Flood Detection & Geospatial Prediction System",
-            "status": "Phase 1 foundation",
+            "status": "Phase 3 implementation",
             "apiBase": "/api",
             "documentation": "/api/project-info",
         })
