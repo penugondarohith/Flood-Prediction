@@ -18,16 +18,18 @@ const RISK_COLORS = {
   unknown: "#9CA3AF",
 };
 
-function FitSelectedFeature({ geometry, latitude, longitude }) {
+function FitSelectedFeature({ geometry, latitude, longitude, focusPoint }) {
   const map = useMap();
   useEffect(() => {
-    if (geometry) {
+    if (focusPoint && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      map.setView([latitude, longitude], 12);
+    } else if (geometry) {
       const layer = L.geoJSON({ type: "Feature", properties: {}, geometry });
       if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 10 });
     } else if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
       map.setView([latitude, longitude], 8);
     }
-  }, [map, geometry, latitude, longitude]);
+  }, [map, geometry, latitude, longitude, focusPoint]);
   return null;
 }
 
@@ -209,6 +211,7 @@ export default function FloodRiskMap() {
           name: cityName || locationQuery || districtName,
           latitude: latitude ? Number(latitude) : (resultLocation?.latitude || result.selected?.latitude),
           longitude: longitude ? Number(longitude) : (resultLocation?.longitude || result.selected?.longitude),
+          focus_location: Boolean((latitude && longitude) || resultLocation),
         },
       });
     } catch (requestError) {
@@ -247,6 +250,8 @@ export default function FloodRiskMap() {
         name: location.name,
         latitude: location.latitude,
         longitude: location.longitude,
+        focus_location: true,
+        risk_category: location.category,
       },
     } : current);
   }
@@ -257,6 +262,18 @@ export default function FloodRiskMap() {
   const selectedFeature = mapData?.units?.[0]?.geometry
     ? mapData.units[0]
     : initialBoundsSelected;
+  const selectedRisk = normalizedRisk(
+    mapData?.selected?.risk_category
+      || mapData?.units?.find((unit) => unit.geographic_id === selectedFeature?.geographic_id)?.risk_category
+      || mapData?.overall_district_risk,
+  );
+  const selectedLayerCounts = {
+    high: mapData?.summary?.high || 0,
+    moderate: mapData?.summary?.moderate || 0,
+    low: mapData?.summary?.low || 0,
+    historical: mapData?.summary?.historical || 0,
+    unknown: mapData?.summary?.unknown || (mapData ? 0 : states.length),
+  };
 
   return (
     <div>
@@ -332,9 +349,10 @@ export default function FloodRiskMap() {
             onClick={() => setVisibleLayers((current) => ({ ...current, [category]: !current[category] }))}
             className={`rounded border px-3 py-2 text-xs font-semibold ${visibleLayers[category] ? "opacity-100" : "opacity-40"}`}
             style={{ borderColor: RISK_COLORS[category], color: RISK_COLORS[category] }}
+            title={`${selectedLayerCounts[category]} ${label.toLowerCase()} ${selectedLayerCounts[category] === 1 ? "area" : "areas"} available in the current map data`}
           >
             <span className="mr-2 inline-block h-3 w-3 rounded-full" style={{ backgroundColor: RISK_COLORS[category] }} />
-            {label}
+            {label} ({selectedLayerCounts[category]})
           </button>
         ))}
       </div>
@@ -368,8 +386,8 @@ export default function FloodRiskMap() {
                 style={{
                   color: RISK_COLORS[normalizedRisk(unit.risk_category)],
                   fillColor: RISK_COLORS[normalizedRisk(unit.risk_category)],
-                  fillOpacity: 0.35,
-                  weight: 2,
+                  fillOpacity: unit.geographic_id === selectedFeature?.geographic_id ? 0.52 : 0.35,
+                  weight: unit.geographic_id === selectedFeature?.geographic_id ? 4 : 2,
                 }}
               >
                 <Popup>
@@ -408,14 +426,22 @@ export default function FloodRiskMap() {
             {mapData?.selected?.latitude != null && mapData?.selected?.longitude != null && (
               <CircleMarker
                 center={[mapData.selected.latitude, mapData.selected.longitude]}
-                radius={9}
-                pathOptions={{ color: "#0F172A", fillColor: RISK_COLORS.unknown, fillOpacity: 0.65, weight: 3 }}
+                radius={11}
+                pathOptions={{
+                  color: "#0F172A",
+                  fillColor: RISK_COLORS[selectedRisk],
+                  fillOpacity: 0.9,
+                  weight: 3,
+                }}
               >
                 <Popup>
                   <strong>{mapData.selected.name}</strong>
                   <br />State: {mapData.selected.state}
                   <br />District: {mapData.selected.district || "Not specified"}
                   <br />Coordinates: {mapData.selected.latitude}, {mapData.selected.longitude}
+                  <br />Category: {categoryLabel(selectedRisk)}
+                  <br />Probability: {mapData.units?.[0]?.probability != null ? `${(mapData.units[0].probability * 100).toFixed(1)}%` : "Unavailable"}
+                  <br />This marker uses only the verified selected-area assessment.
                 </Popup>
               </CircleMarker>
             )}
@@ -424,6 +450,7 @@ export default function FloodRiskMap() {
                 geometry={selectedFeature.geometry}
                 latitude={mapData?.selected?.latitude ?? selectedFeature.latitude}
                 longitude={mapData?.selected?.longitude ?? selectedFeature.longitude}
+                focusPoint={Boolean(mapData?.selected?.focus_location)}
               />
             )}
           </MapContainer>
@@ -480,6 +507,10 @@ export default function FloodRiskMap() {
       {mapData && (
         <section className="mt-4 rounded-lg bg-white p-5 shadow-sm">
           <h2 className="font-semibold text-navy">Selected area assessment</h2>
+          <p className="mt-2 inline-flex items-center gap-2 rounded border px-3 py-2 text-sm font-semibold" style={{ borderColor: RISK_COLORS[selectedRisk], color: RISK_COLORS[selectedRisk] }}>
+            <span className="h-3 w-3 rounded-full" style={{ backgroundColor: RISK_COLORS[selectedRisk] }} />
+            {categoryLabel(selectedRisk)}
+          </p>
           <div className="mt-3 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 xl:grid-cols-4">
             <p><strong>State:</strong> {mapData.selected?.state || stateName || "Not selected"}</p>
             <p><strong>District:</strong> {mapData.selected?.district || districtName || "Not selected"}</p>
