@@ -2,7 +2,7 @@
 
 ## Introduction
 
-This repository is the Phase 1 foundation for a full-stack environmental flood system covering India. It establishes the architecture and interfaces for future satellite-based flood detection, flood probability prediction, and geospatial risk mapping without claiming datasets or predictions exist.
+This repository contains the Phase 1-4 foundation and interactive dashboard for a full-stack environmental flood system covering India. Environmental API access and status-driven visualization are available; flood predictions remain disabled until a verified model and validated training data are provided.
 
 ## Problem Statement
 
@@ -139,13 +139,32 @@ COPERNICUS_ACCESS_TOKEN=<officially issued token>
 
 For NASA Earthdata downloads, obtain an Earthdata account and set the official Earthdata credentials only in a local environment or secret manager.
 
+## Phase 4 - Interactive Flood Dashboard
+
+The dashboard adds actual-data overview cards, OpenStreetMap location selection, status-gated prediction forms, historical event filtering and tables, a map for source-attributed event records, and historical rainfall charts from the Open-Meteo archive API.
+
+Backend routes:
+
+- `GET /api/dashboard/overview`
+- `GET /api/flood/historical`
+- `GET /api/flood/locations`
+- `GET /api/flood/model-status`
+- `GET /api/environmental-data?latitude=<lat>&longitude=<lon>`
+- `POST /api/flood/predict`
+
+See [docs/phase4_dashboard.md](docs/phase4_dashboard.md) for event-file and verified model artifact contracts.
+
+Current status: no verified Phase 3 model artifact, metadata, or validation report exists in the repository. No verified processed flood event file or training-observations CSV is present. Prediction endpoints return an unavailable status rather than producing a fallback prediction. Map and historical views show clear empty states until source-attributed records are installed in the documented processed-data schema.
+
+Model artifact storage: keep `current_flood_model.joblib`, `future_flood_model.joblib`, their matching `*_model_metadata.json` files, and `data/processed/training_observations.csv` outside Git if file size or licensing requires it. Metadata must include an artifact SHA-256, feature schema, exact workflow label definition, verified label counts, model version, documented evaluation metrics, and spatial/temporal validation evidence. Configure the files through an approved durable deployment storage mechanism before deployment; Render ephemeral filesystem storage is not suitable for durable model files.
+
 ## Project Roadmap
 
 - Phase 1: Foundation and requirements
 - Phase 2: Verified public data acquisition and catalogue ingestion
 - Phase 3: Preprocessing and label preparation
-- Phase 4: Geospatial susceptibility mapping
-- Phase 5: Scikit-learn model training and prediction
+- Phase 4: Interactive dashboard and model-gated geospatial views (implemented; model/data-dependent functionality remains unavailable)
+- Phase 5: Verified spatial/temporal model validation and operational prediction
 - Phase 6: Production database integration and deployment hardening
 
 ## Deployment

@@ -42,5 +42,17 @@ export const api = {
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }),
+  dashboardOverview: () => request("/api/dashboard/overview"),
+  historicalFloods: (filters = {}) => {
+    const query = new URLSearchParams(filters).toString();
+    return request(`/api/flood/historical${query ? `?${query}` : ""}`);
+  },
+  floodLocations: (filters = {}) => {
+    const query = new URLSearchParams(filters).toString();
+    return request(`/api/flood/locations${query ? `?${query}` : ""}`);
+  },
+  floodModelStatus: () => request("/api/flood/model-status"),
+  environmentalData: (latitude, longitude) =>
+    request(`/api/environmental-data?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`),
   systemStatus: () => request("/api/system-status"),
 };

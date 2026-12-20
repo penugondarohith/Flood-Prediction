@@ -10,6 +10,7 @@ try:
     from .routes.environment_routes import environment_blueprint
     from .routes.training_routes import training_blueprint
     from .routes.prediction_routes import prediction_blueprint
+    from .routes.flood_routes import flood_blueprint
 except ImportError:
     from config.settings import get_config
     from routes.api import api_blueprint
@@ -17,6 +18,7 @@ except ImportError:
     from routes.environment_routes import environment_blueprint
     from routes.training_routes import training_blueprint
     from routes.prediction_routes import prediction_blueprint
+    from routes.flood_routes import flood_blueprint
 
 
 load_dotenv()
@@ -37,6 +39,7 @@ def create_app(config_name=None):
     app.register_blueprint(environment_blueprint)
     app.register_blueprint(training_blueprint)
     app.register_blueprint(prediction_blueprint)
+    app.register_blueprint(flood_blueprint)
     register_error_handlers(app)
 
     @app.get("/")

@@ -18,6 +18,17 @@ except ImportError:
 environment_blueprint = Blueprint("environment", __name__, url_prefix="/api/environment")
 
 
+def source_error(result):
+    status_code = 429 if result.get("rate_limited") else 502
+    return jsonify({
+        "status": "UNAVAILABLE",
+        "message": "Environmental data could not be retrieved.",
+        "data": None,
+        "source": result["source"],
+        "error": result["error"],
+    }), status_code
+
+
 def coordinate_from_query_or_json():
     payload = request.get_json(silent=True) or {}
     latitude = request.args.get("latitude", payload.get("latitude"))
@@ -40,16 +51,10 @@ def current_environment():
         return jsonify({"error": error[0], "status": error[1]}), error[1]
     result = collect_current_forecast(latitude, longitude)
     if not result["ok"]:
-        return jsonify({
-            "status": "UNAVAILABLE",
-            "message": "Current environmental data could not be retrieved.",
-            "data": None,
-            "source": result["source"],
-            "error": result["error"],
-        }), 502
+        return source_error(result)
     return jsonify({
         "status": "AVAILABLE",
-        "measurements": "observed/modelled by Open-Meteo",
+        "measurements": "Open-Meteo model estimate; not a direct ground-station observation",
         "coordinate": {"latitude": latitude, "longitude": longitude},
         "data": result["data"],
         "source": result["source"],
@@ -63,7 +68,7 @@ def forecast_environment():
         return jsonify({"error": error[0], "status": error[1]}), error[1]
     result = collect_current_forecast(latitude, longitude)
     if not result["ok"]:
-        return jsonify({"status": "UNAVAILABLE", "data": None, "source": result["source"], "error": result["error"]}), 502
+        return source_error(result)
     return jsonify({
         "status": "AVAILABLE",
         "measurements": "forecast",
@@ -88,7 +93,7 @@ def historical_environment():
     except ValueError as request_error:
         return jsonify({"error": str(request_error), "status": 400}), 400
     if not result["ok"]:
-        return jsonify({"status": "UNAVAILABLE", "data": None, "source": result["source"], "error": result["error"]}), 502
+        return source_error(result)
     return jsonify({
         "status": "AVAILABLE",
         "measurements": "historical_weather_api",
@@ -107,7 +112,7 @@ def river_discharge():
     end_date = request.args.get("end_date")
     result = collect_river_discharge(latitude, longitude, start_date, end_date)
     if not result["ok"]:
-        return jsonify({"status": "UNAVAILABLE", "data": None, "source": result["source"], "error": result["error"]}), 502
+        return source_error(result)
     return jsonify({
         "status": "AVAILABLE",
         "measurements": "river_discharge",

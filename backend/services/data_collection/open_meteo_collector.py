@@ -1,5 +1,7 @@
 import time
+from collections import deque
 from datetime import date
+from threading import Lock
 
 import requests
 
@@ -7,6 +9,22 @@ import requests
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"
+_CACHE = {}
+_CACHE_LOCK = Lock()
+_CACHE_TTL_SECONDS = 300
+_REQUEST_TIMES = deque()
+_MAX_OUTBOUND_REQUESTS_PER_MINUTE = 60
+
+
+def _outbound_request_allowed():
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        while _REQUEST_TIMES and now - _REQUEST_TIMES[0] >= 60:
+            _REQUEST_TIMES.popleft()
+        if len(_REQUEST_TIMES) >= _MAX_OUTBOUND_REQUESTS_PER_MINUTE:
+            return False
+        _REQUEST_TIMES.append(now)
+        return True
 
 
 def validate_coordinates(latitude, longitude):
@@ -15,12 +33,31 @@ def validate_coordinates(latitude, longitude):
 
 
 def get_json(url, params, timeout=30, retries=3):
+    cache_key = (url, tuple(sorted(params.items())))
+    with _CACHE_LOCK:
+        cached = _CACHE.get(cache_key)
+        if cached and time.monotonic() - cached["stored_at"] < _CACHE_TTL_SECONDS:
+            return cached["result"]
+
     for attempt in range(retries):
+        if not _outbound_request_allowed():
+            return {
+                "ok": False,
+                "rate_limited": True,
+                "error": "Local Open-Meteo outbound request limit reached (60 requests per minute).",
+                "source": url,
+            }
         try:
             response = requests.get(url, params=params, timeout=timeout)
             if response.status_code == 429:
-                retry_after = int(response.headers.get("Retry-After", 2 ** attempt))
+                try:
+                    retry_after = int(response.headers.get("Retry-After", 2 ** attempt))
+                except (TypeError, ValueError):
+                    retry_after = 2 ** attempt
                 time.sleep(retry_after)
+                continue
+            if response.status_code >= 500 and attempt < retries - 1:
+                time.sleep(2 ** attempt)
                 continue
             response.raise_for_status()
             payload = response.json()
@@ -28,8 +65,13 @@ def get_json(url, params, timeout=30, retries=3):
                 raise ValueError("Open-Meteo returned a non-object JSON response")
             if "error" in payload:
                 raise RuntimeError(payload.get("reason", "Open-Meteo API error"))
-            return {"ok": True, "data": payload, "source": url}
+            result = {"ok": True, "data": payload, "source": url}
+            with _CACHE_LOCK:
+                _CACHE[cache_key] = {"stored_at": time.monotonic(), "result": result}
+            return result
         except requests.RequestException as error:
+            if error.response is not None and error.response.status_code < 500 and error.response.status_code != 429:
+                return {"ok": False, "error": str(error), "source": url}
             if attempt == retries - 1:
                 return {"ok": False, "error": str(error), "source": url}
             time.sleep(2 ** attempt)
