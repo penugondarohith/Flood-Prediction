@@ -22,6 +22,7 @@ def client(tmp_path):
     "/api/datasets/summary",
     "/api/dashboard/overview",
     "/api/flood/historical",
+    "/api/flood-risk/predictions",
     "/api/flood/model-status",
     "/api/monitoring/locations",
     "/api/monitoring/status",
@@ -90,6 +91,21 @@ def test_historical_pixel_endpoint_is_empty_without_generated_data(client, tmp_p
     assert response.get_json()["status"] == "NO_DATA"
     assert response.get_json()["features"] == []
     assert "No historical markers are shown" in response.get_json()["message"]
+
+
+def test_current_risk_surface_reports_unavailable_without_feature_grid(client, tmp_path):
+    client.application.config["FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH"] = str(
+        tmp_path / "current_flood_feature_grid.geojson"
+    )
+
+    response = client.get("/api/flood-risk/predictions")
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["status"] == "FEATURE_GRID_UNAVAILABLE"
+    assert payload["features"] == []
+    assert payload["data_coverage"] == 0
+    assert payload["model_status"]["available"] is False
 
 
 def test_historical_pixel_endpoint_returns_verified_geojson(client, tmp_path):
@@ -281,8 +297,9 @@ def test_flood_risk_map_never_fabricates_model_risk(client, monkeypatch):
     assert payload["units"][0]["probability"] is None
     assert payload["summary"] == {
         "high": 0,
-        "moderate": 0,
+        "medium": 0,
         "low": 0,
+        "no_significant_risk": 0,
         "historical": 0,
         "unknown": 1,
     }

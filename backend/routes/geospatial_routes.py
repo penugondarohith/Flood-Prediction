@@ -8,13 +8,15 @@ try:
     from ..services.gfd_data import load_historical_flood_coordinates, select_map_features
     from ..services.geospatial_locations import districts, geocode, get_feature, states
     from ..services.monitoring_store import MonitoringStore
-    from ..services.monitoring_store import MonitoringStore
+    from ..services.risk_categories import classify_probability
+    from ..services.risk_surface import RiskSurfaceDataError, build_risk_surface
 except ImportError:
     from services.dashboard_data import get_historical_events, get_model_status
     from services.gfd_data import load_historical_flood_coordinates, select_map_features
     from services.geospatial_locations import districts, geocode, get_feature, states
     from services.monitoring_store import MonitoringStore
-    from services.monitoring_store import MonitoringStore
+    from services.risk_categories import classify_probability
+    from services.risk_surface import RiskSurfaceDataError, build_risk_surface
 
 
 locations_blueprint = Blueprint("locations", __name__, url_prefix="/api/locations")
@@ -129,8 +131,9 @@ def flood_risk_map():
                 "historical_events": [],
                 "summary": {
                     "high": 0,
-                    "moderate": 0,
+                    "medium": 0,
                     "low": 0,
+                    "no_significant_risk": 0,
                     "historical": 0,
                     "unknown": 0,
                 },
@@ -166,23 +169,30 @@ def flood_risk_map():
                     assessments = store.risk_assessments(location["id"])
                     if assessments:
                         latest = assessments[0]
-                        risk_category = str(latest.get("risk_category", "")).strip().lower()
-                        if risk_category in {"high", "high risk", "moderate", "moderate risk", "low", "low risk"}:
-                            latest_by_location[location["id"]] = latest
+                        category = classify_probability(latest.get("probability"))
+                        if (
+                            category != "unknown"
+                            and latest.get("model_version") == model_status.get("model_version")
+                        ):
+                            latest_by_location[location["id"]] = {
+                                **latest,
+                                "resolved_risk_category": category,
+                            }
                             latest_assessment_times.append(latest["created_at"])
                 coverage = (
                     len(latest_by_location) / len(matching_locations)
                     if matching_locations else 0
                 )
                 if len(latest_by_location) >= 3 and coverage >= 0.60:
-                    category_counts = {"high": 0, "moderate": 0, "low": 0}
+                    category_counts = {
+                        "high": 0,
+                        "medium": 0,
+                        "low": 0,
+                        "no_significant_risk": 0,
+                    }
                     probabilities = []
                     for assessment in latest_by_location.values():
-                        raw_category = str(assessment["risk_category"]).strip().lower()
-                        category = "high" if raw_category in {"high", "high risk"} else (
-                            "moderate" if raw_category in {"moderate", "moderate risk"} else "low"
-                        )
-                        category_counts[category] += 1
+                        category_counts[assessment["resolved_risk_category"]] += 1
                         if assessment.get("probability") is not None:
                             probabilities.append(float(assessment["probability"]))
                     district_risk = max(category_counts, key=category_counts.get)
@@ -221,8 +231,9 @@ def flood_risk_map():
 
         summary_counts = {
             "high": 1 if district_risk == "high" else 0,
-            "moderate": 1 if district_risk == "moderate" else 0,
+            "medium": 1 if district_risk == "medium" else 0,
             "low": 1 if district_risk == "low" else 0,
+            "no_significant_risk": 1 if district_risk == "no_significant_risk" else 0,
             "historical": len(events),
             "unknown": 1 if district_risk == "unknown" else 0,
         }
@@ -254,6 +265,30 @@ def flood_risk_map():
         })
     except (requests.RequestException, ValueError, KeyError) as error:
         return source_error(error)
+
+
+@flood_risk_blueprint.get("/predictions")
+def flood_risk_predictions():
+    model_status = get_model_status("current_flood")
+    try:
+        result = build_risk_surface(
+            current_app.config["FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH"],
+            model_status,
+        )
+    except RiskSurfaceDataError as error:
+        return jsonify({
+            "status": "INVALID_FEATURE_GRID",
+            "message": str(error),
+            "features": [],
+            "timestamp": utc_timestamp(),
+        }), 422
+    if result["status"] == "MODEL_UNAVAILABLE":
+        result["message"] = model_status["prediction_message"]
+        result["missing_requirements"] = model_status["missing_requirements"]
+    elif result["status"] == "FEATURE_GRID_UNAVAILABLE":
+        result["model_status"] = model_status
+    result["timestamp"] = utc_timestamp()
+    return jsonify(result)
 
 
 @flood_risk_blueprint.get("/summary")

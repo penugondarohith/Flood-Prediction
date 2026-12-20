@@ -7,7 +7,7 @@ India-wide dashboard for verified historical flood records, environmental monito
 | Page | Route | Purpose |
 |---|---|---|
 | Dashboard | `/` | Actual monitoring status, historical-record counts, recent advisory alerts, model readiness, and links to the six other modules |
-| Flood Risk Map | `/map` | OpenStreetMap view of source-attributed historical events and monitored locations; model risk tiers appear only when recorded and supported |
+| Flood Risk Map | `/map` | Full-India view of validated model grid predictions, separate historical flood observations, and grey unknown areas |
 | Flood Prediction | `/predict` | Coordinate selection, feature validation, environmental context, and inference through the verified backend model gate |
 | Monitoring & Alerts | `/monitoring` | Monitoring locations, provider history, source freshness, and advisory-alert review/acknowledgement |
 | Disaster Response | `/response` | General preparedness information, verified emergency contact links, and available validated local assessments |
@@ -18,11 +18,13 @@ These are the only application navigation items and page routes. Unknown paths r
 
 ## Dynamic Flood Risk Map
 
-The `/map` page loads Indian state and district boundaries dynamically from the public `geoBoundaries gbOpen` GeoJSON service and uses OpenStreetMap Nominatim for optional location search. State and district boundaries are returned in WGS84 (`EPSG:4326`). The map includes High, Moderate, Low, Historical Event, and Unknown layers.
+The `/map` page loads Indian state and district boundaries dynamically from the public `geoBoundaries gbOpen` GeoJSON service and uses OpenStreetMap Nominatim for optional location search. State and district boundaries are returned in WGS84 (`EPSG:4326`). Current risk categories are High (75%-100%, red), Medium (50%-below 75%, orange), Low (25%-below 50%, yellow), and No Significant Risk (below 25%, green). Historical flood observations are a separate blue layer; unknown or insufficient-data areas are grey.
 
-District-level model risk is not inferred from a single observation. It is displayed only when the verified current-flood model is available and at least three monitored locations have saved high/moderate/low assessments covering at least 60% of the matched locations. Missing model data, environmental data, or coverage is shown as Unknown/Insufficient Data. Historical events remain separate blue markers and do not imply current flood risk.
+Current risk cells are produced by `GET /api/flood-risk/predictions`. The backend runs the actual `current_flood` model only when its registry validation succeeds and the configured environmental feature grid contains valid, source-attributed model inputs. The map does not synthesize grid cells or infer risk from rainfall alone. Missing models, missing environmental features, or invalid cells remain grey/unknown. The thresholds are provisional, are explicitly marked as requiring calibration, and are not for operational use until model calibration and threshold validation are complete.
 
 Historical pixel markers use source pixel centers from the Global Flood Database (2000-2018), filtered to `flooded == 1` and `jrc_perm_water == 0`. The map shows an event-balanced subset of up to 6,000 actual pixels for performance; the generated CSV and GeoJSON retain all extracted pixels. The optional Earth Engine extraction is documented in [dataset_sources.md](docs/dataset_sources.md). No markers are shown when the generated, provenance-validated GeoJSON is absent. This layer is not a real-time observation or a current-risk prediction.
+
+The project currently contains no validated model artifact, verified training observations, India-wide environmental feature grid, or generated historical pixel GeoJSON. Therefore the production map should show current prediction as unavailable and state boundaries as grey until those inputs are independently acquired, validated, and provisioned.
 
 ## Architecture
 
@@ -93,6 +95,7 @@ Set values in local `.env` files or the hosting provider’s environment setting
 | `COPERNICUS_ACCESS_TOKEN` | Local acquisition environment | Optional protected Copernicus data acquisition token |
 | `EARTHENGINE_PROJECT` | Local historical-pixel acquisition | Google Cloud project authorized for Earth Engine; use with a locally authenticated Earth Engine account |
 | `HISTORICAL_FLOOD_GEOJSON_PATH` | Render/backend | Path to the generated historical flood pixel GeoJSON mounted or provisioned for the backend |
+| `FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH` | Render/backend | Path to a source-attributed EPSG:4326 feature grid used for gated current-model inference |
 
 Monitoring write requests use `X-Monitoring-Token`; the operator enters the server-side token in the Monitoring & Alerts page, where it is stored for the current browser tab only.
 
@@ -107,6 +110,7 @@ Monitoring write requests use `X-Monitoring-Token`; the operator enters the serv
 - `GET /api/dashboard/overview` — verified historical, training, and model status
 - `GET /api/flood/historical` — verified event records; optional `start_date`, `end_date`, `state`, and `district`
 - `GET /api/flood-risk/historical/coordinates` — validated GFD historical flood-pixel GeoJSON; returns `NO_DATA` with no markers when the generated dataset is absent
+- `GET /api/flood-risk/predictions` — model-gated GeoJSON risk surface; missing model or feature grid returns an explicit unavailable status and no fabricated risks
 - `GET /api/flood/model-status` — current and future model readiness
 - `GET /api/environmental-data?latitude=<lat>&longitude=<lon>` — Open-Meteo current/forecast context
 - `GET /api/environment/historical` — historical weather query with coordinates and date range
@@ -117,6 +121,10 @@ Monitoring write requests use `X-Monitoring-Token`; the operator enters the serv
 - `POST /api/prediction/future-flood`
 
 Both require the validated feature schema. They return a model-unavailable response when the artifact, verified labels, provenance, checksum, or validation evidence is missing.
+
+### Full-India current-risk feature grid
+
+The backend expects the externally acquired feature grid at `FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH` (default: `data/processed/current_flood_feature_grid.geojson`). It must be a GeoJSON `FeatureCollection` in `EPSG:4326`, with collection metadata containing `data_source`, a timezone-aware ISO-8601 `data_timestamp` no more than 24 hours old, and a `feature_sources` mapping for every model feature. Each India-bounded polygon feature must have a stable `cell_id`, state/district identifiers, and the complete feature schema required by the trained pipeline. Features with missing/invalid inputs remain unknown. The API validates the schema and source metadata, then generates probabilities from the model; it does not fetch or fabricate the nationwide environmental grid itself. Keep generated data out of Git and provision it through durable, access-controlled storage.
 
 ### Monitoring & Alerts
 

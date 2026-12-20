@@ -40,6 +40,7 @@ export const api = {
     const query = new URLSearchParams(filters).toString();
     return request(`/api/flood-risk/map${query ? `?${query}` : ""}`);
   },
+  floodRiskPredictions: () => request("/api/flood-risk/predictions"),
   floodRiskSummary: (filters = {}) => {
     const query = new URLSearchParams(filters).toString();
     return request(`/api/flood-risk/summary${query ? `?${query}` : ""}`);

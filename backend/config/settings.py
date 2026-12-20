@@ -25,6 +25,15 @@ class BaseConfig:
             / "historical_flood_coordinates.geojson"
         ),
     )
+    FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH: str = os.getenv(
+        "FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH",
+        str(
+            Path(__file__).resolve().parents[2]
+            / "data"
+            / "processed"
+            / "current_flood_feature_grid.geojson"
+        ),
+    )
     MONITORING_ENABLE_SCHEDULER: bool = os.getenv(
         "MONITORING_ENABLE_SCHEDULER", "false"
     ).strip().lower() == "true"

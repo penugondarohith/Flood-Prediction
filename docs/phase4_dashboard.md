@@ -25,6 +25,8 @@ Historical and monitoring points remain distinct from model risk classes. Risk c
 | GET | `/api/datasets/summary` | Analytics readiness summary |
 | GET | `/api/dashboard/overview` | Dashboard summary and model readiness |
 | GET | `/api/flood/historical` | Map, analytics, historical records; supports date, state, and district filters |
+| GET | `/api/flood-risk/predictions` | Full-India current-risk feature grid; only emits probabilities from a validated model and complete sourced features |
+| GET | `/api/flood-risk/historical/coordinates` | Separate Global Flood Database historical-pixel layer |
 | GET | `/api/flood/model-status` | Prediction and analytics model gating |
 | GET | `/api/environmental-data?latitude=&longitude=` | Prediction environmental context |
 | GET | `/api/environment/historical` | Historical rainfall report |
@@ -55,6 +57,14 @@ For each workflow, provide a model artifact (`<workflow>_model.joblib`) and `<wo
 - verified positive and negative label counts
 
 The training observations CSV must contain all model features, `observation_timestamp`, `flood_label`, `label_source`, and `label_observation_timestamp`. Both classes and non-empty provenance are required. The model is not loaded for prediction while any check fails.
+
+## Current flood-risk map
+
+The current-risk surface consumes a verified EPSG:4326 GeoJSON feature grid from `FLOOD_RISK_FEATURE_GRID_GEOJSON_PATH`. Its metadata must include a source, timezone-aware ISO-8601 input timestamp no more than 24 hours old, and a source entry for each required model feature. Each India-bounded polygon cell must include a stable ID and state/district names; it is passed to the registered current-flood model only when all required features are present and valid. Cells with missing inputs or unavailable model output are classified as unknown, never as no significant risk. The map reports counts and coverage from returned cells, not fixed sample percentages.
+
+The display thresholds are project-provisional: high 0.75-1.0, medium 0.50-<0.75, low 0.25-<0.50, and no significant risk 0-<0.25. They are marked `PROVISIONAL_REQUIRES_CALIBRATION`; map visualization does not imply operational calibration. Historical GFD pixels remain blue and are not current risk predictions. No nationwide feature grid or validated model is currently included in this repository.
+
+The selected-district summary uses the most frequent cell category only when at least three cells are assessed and at least 60% of the grid cells associated with the selected district have valid predictions. This is a grid-cell count threshold, not an area-weighted aggregation. Otherwise the district remains unknown.
 
 ## Historical event schema
 
