@@ -21,8 +21,8 @@ def _boundary_metadata(admin_level):
 
 def _download_url(metadata):
     return (
-        metadata.get("gjDownloadURL")
-        or metadata.get("simplifiedGeometryGeoJSON")
+        metadata.get("simplifiedGeometryGeoJSON")
+        or metadata.get("gjDownloadURL")
         or metadata.get("downloadURL")
     )
 
