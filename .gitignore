@@ -23,6 +23,10 @@ models/*.joblib
 models/*.pkl
 models/*.h5
 models/*.onnx
+backend/models/*.joblib
+backend/models/*.pkl
+backend/models/*.h5
+backend/models/*.onnx
 *.tif
 *.tiff
 *.geotiff

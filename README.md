@@ -170,3 +170,14 @@ Render's ordinary filesystem is ephemeral. Do not rely on it for durable monitor
 - [Phase 3 environmental integration](docs/phase3_environmental_data_integration.md)
 
 The `src/data_collection/` scripts and backend preprocessing/training modules are retained because they support future verified data preparation and model integration. Large raw/processed datasets, local SQLite files, trained artifacts, credentials, caches, and build outputs remain excluded from Git.
+
+## Model artifact destination
+
+Verified Phase 3 model artifacts belong in `backend/models/`:
+
+- `current_flood_model.joblib`
+- `model_metadata.json`
+- `feature_scaler.joblib`
+- `feature_schema.json`
+
+Training and model creation require a real `data/processed/training_observations.csv` containing flood/non-flood provenance, observation timestamps, coordinates, and validated environmental features. The project does not create placeholder models or substitute rule-based risk classifications.

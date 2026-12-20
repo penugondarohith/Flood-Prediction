@@ -11,7 +11,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVENTS_CSV = PROJECT_ROOT / "data" / "processed" / "flood_events.csv"
 INVENTORY_JSON = PROJECT_ROOT / "data" / "metadata" / "dataset_inventory.json"
 TRAINING_CSV = PROJECT_ROOT / "data" / "processed" / "training_observations.csv"
-MODEL_DIR = PROJECT_ROOT / "models"
+MODEL_DIR = PROJECT_ROOT / "backend" / "models"
+LEGACY_MODEL_DIR = PROJECT_ROOT / "models"
 REQUIRED_FEATURES = {
     "latitude", "longitude", "rainfall_mm", "rainfall_previous_24h_mm",
     "rainfall_previous_72h_mm", "forecast_rainfall_next_24h_mm",
@@ -66,7 +67,15 @@ def _read_inventory():
 
 def get_model_status(workflow="current_flood"):
     model_path = MODEL_DIR / f"{workflow}_model.joblib"
-    metadata_path = MODEL_DIR / f"{workflow}_model_metadata.json"
+    if not model_path.is_file():
+        legacy_model_path = LEGACY_MODEL_DIR / f"{workflow}_model.joblib"
+        if legacy_model_path.is_file():
+            model_path = legacy_model_path
+    metadata_path = MODEL_DIR / "model_metadata.json"
+    if not metadata_path.is_file() and MODEL_DIR != LEGACY_MODEL_DIR:
+        legacy_metadata_path = LEGACY_MODEL_DIR / f"{workflow}_model_metadata.json"
+        if legacy_metadata_path.is_file():
+            metadata_path = legacy_metadata_path
     missing = []
 
     if not model_path.is_file():

@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 
 import joblib
@@ -31,6 +32,27 @@ def train_verified_model(workflow):
         return {"ok": False, "error": error}
     if "flood_label" not in frame.columns:
         return {"ok": False, "error": "flood_label column is missing"}
+    required_provenance = {
+        "observation_timestamp",
+        "label_source",
+        "label_observation_timestamp",
+        "latitude",
+        "longitude",
+    }
+    missing_provenance = sorted(required_provenance - set(frame.columns))
+    if missing_provenance:
+        return {
+            "ok": False,
+            "error": "Training data is missing required provenance columns",
+            "missing_columns": missing_provenance,
+        }
+    provenance_missing = frame[list(required_provenance)].isna().any(axis=1)
+    if provenance_missing.any():
+        return {
+            "ok": False,
+            "error": "Training observations contain missing provenance",
+            "invalid_observation_count": int(provenance_missing.sum()),
+        }
 
     labels = frame["flood_label"].astype(str).str.strip().str.lower()
     mapping = {
@@ -92,6 +114,14 @@ def train_verified_model(workflow):
 
     model_path(workflow).parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, model_path(workflow))
+    feature_schema_path = model_path(workflow).parent / "feature_schema.json"
+    feature_schema_path.write_text(json.dumps({
+        "feature_names": available_features,
+        "target": "flood_label",
+        "workflow": workflow,
+        "spatial_crs": "EPSG:4326",
+    }, indent=2) + "\n")
+    joblib.dump(model.named_steps["preprocessor"], model_path(workflow).parent / "feature_scaler.joblib")
 
     xgb_model = Pipeline([
         ("preprocessor", preprocessor),
@@ -121,6 +151,37 @@ def train_verified_model(workflow):
         "roc_auc": float(roc_auc_score(y_test, xgb_probabilities)) if len(np.unique(y_test)) == 2 else None,
         "confusion_matrix": confusion_matrix(y_test, xgb_predictions).tolist(),
     }
+    evaluation = {
+        "accuracy": float(accuracy_score(y_test, predictions)),
+        "precision": float(precision_score(y_test, predictions, zero_division=0)),
+        "recall": float(recall_score(y_test, predictions, zero_division=0)),
+        "f1": float(f1_score(y_test, predictions, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_test, probabilities)) if len(np.unique(y_test)) == 2 else None,
+        "confusion_matrix": cm,
+    }
+    artifact_hash = hashlib.sha256(model_path(workflow).read_bytes()).hexdigest()
+    metadata = {
+        "model_version": f"{workflow}-unvalidated-random-split",
+        "verified_binary_labels": True,
+        "verified_flood_labels": int(y.eq(1).sum()),
+        "verified_non_flood_labels": int(y.eq(0).sum()),
+        "label_definition": (
+            "flood within next 24 hours after prediction timestamp"
+            if workflow == "future_flood"
+            else "verified flood at observation timestamp"
+        ),
+        "spatial_temporal_validation": {
+            "spatial_split": False,
+            "temporal_split": False,
+        },
+        "validation_metrics": evaluation,
+        "feature_names": available_features,
+        "sha256": artifact_hash,
+        "risk_thresholds": None,
+    }
+    (model_path(workflow).parent / "model_metadata.json").write_text(
+        json.dumps(metadata, indent=2) + "\n"
+    )
     return {
         "ok": True,
         "workflow": workflow,
