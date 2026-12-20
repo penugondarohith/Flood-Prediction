@@ -11,6 +11,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.ensemble import RandomForestClassifier
+from xgboost import XGBClassifier
 
 from .dataset_builder import load_training_data
 from .model_registry import model_path
@@ -91,6 +92,35 @@ def train_verified_model(workflow):
 
     model_path(workflow).parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, model_path(workflow))
+
+    xgb_model = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", XGBClassifier(
+            n_estimators=300,
+            max_depth=5,
+            learning_rate=0.05,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            objective="binary:logistic",
+            eval_metric="logloss",
+            random_state=42,
+            n_jobs=-1,
+        )),
+    ])
+    xgb_model.fit(X_train, y_train)
+    xgb_probabilities = xgb_model.predict_proba(X_test)[:, 1]
+    xgb_predictions = (xgb_probabilities >= 0.5).astype(int)
+    xgb_path = model_path(workflow).with_name(f"{workflow}_xgboost.joblib")
+    joblib.dump(xgb_model, xgb_path)
+
+    xgb_evaluation = {
+        "accuracy": float(accuracy_score(y_test, xgb_predictions)),
+        "precision": float(precision_score(y_test, xgb_predictions, zero_division=0)),
+        "recall": float(recall_score(y_test, xgb_predictions, zero_division=0)),
+        "f1": float(f1_score(y_test, xgb_predictions, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_test, xgb_probabilities)) if len(np.unique(y_test)) == 2 else None,
+        "confusion_matrix": confusion_matrix(y_test, xgb_predictions).tolist(),
+    }
     return {
         "ok": True,
         "workflow": workflow,
@@ -103,6 +133,8 @@ def train_verified_model(workflow):
             "roc_auc": float(roc_auc_score(y_test, probabilities)) if len(np.unique(y_test)) == 2 else None,
             "confusion_matrix": cm,
         },
+        "xgboost_evaluation": xgb_evaluation,
+        "xgboost_model": str(xgb_path),
         "verified_observations": len(frame),
         "verified_flood_labels": int(y.eq(1).sum()),
         "verified_non_flood_labels": int(y.eq(0).sum()),
