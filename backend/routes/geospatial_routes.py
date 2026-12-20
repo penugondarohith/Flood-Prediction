@@ -1,0 +1,296 @@
+from datetime import datetime, timezone
+
+import requests
+from flask import Blueprint, current_app, jsonify, request
+
+try:
+    from ..services.dashboard_data import get_historical_events, get_model_status
+    from ..services.geospatial_locations import districts, geocode, get_feature, states
+    from ..services.monitoring_store import MonitoringStore
+    from ..services.data_collection.open_meteo_collector import collect_current_forecast
+    from ..services.monitoring_store import MonitoringStore
+except ImportError:
+    from services.dashboard_data import get_historical_events, get_model_status
+    from services.geospatial_locations import districts, geocode, get_feature, states
+    from services.monitoring_store import MonitoringStore
+    from services.data_collection.open_meteo_collector import collect_current_forecast
+    from services.monitoring_store import MonitoringStore
+
+
+locations_blueprint = Blueprint("locations", __name__, url_prefix="/api/locations")
+flood_risk_blueprint = Blueprint("flood-risk", __name__, url_prefix="/api/flood-risk")
+
+
+def utc_timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def source_error(error):
+    return jsonify({
+        "status": "UNAVAILABLE",
+        "message": "Verified administrative or environmental data could not be retrieved.",
+        "error": str(error),
+        "timestamp": utc_timestamp(),
+    }), 502
+
+
+@locations_blueprint.get("/states")
+def available_states():
+    try:
+        return jsonify({
+            "status": "AVAILABLE",
+            "states": [
+                {
+                    "name": item["name"],
+                    "geographic_id": item["geographic_id"],
+                    "latitude": item["latitude"],
+                    "longitude": item["longitude"],
+                    "geometry": item["geometry"],
+                }
+                for item in states()
+            ],
+            "data_source": "geoBoundaries gbOpen India ADM1",
+            "spatial_crs": "EPSG:4326",
+            "timestamp": utc_timestamp(),
+        })
+    except (requests.RequestException, ValueError, KeyError) as error:
+        return source_error(error)
+
+
+@locations_blueprint.get("/districts")
+def available_districts():
+    state_name = (request.args.get("state") or "").strip()
+    if not state_name:
+        return jsonify({"error": "state is required", "status": 400}), 400
+    try:
+        return jsonify({
+            "status": "AVAILABLE",
+            "state": state_name,
+            "districts": [
+                {
+                    "name": item["name"],
+                    "geographic_id": item["geographic_id"],
+                    "latitude": item["latitude"],
+                    "longitude": item["longitude"],
+                    "geometry": item["geometry"],
+                }
+                for item in districts(state_name)
+            ],
+            "data_source": "geoBoundaries gbOpen India ADM2 spatially associated with ADM1",
+            "spatial_crs": "EPSG:4326",
+            "timestamp": utc_timestamp(),
+        })
+    except (requests.RequestException, ValueError, KeyError) as error:
+        return source_error(error)
+
+
+@locations_blueprint.get("/geocode")
+def location_geocode():
+    query = (request.args.get("q") or "").strip()
+    if not query:
+        return jsonify({"error": "q is required", "status": 400}), 400
+    try:
+        results = geocode(
+            query,
+            request.args.get("state", ""),
+            request.args.get("district", ""),
+        )
+        return jsonify({
+            "status": "AVAILABLE" if results else "NO_RESULTS",
+            "results": results,
+            "data_source": "OpenStreetMap Nominatim",
+            "timestamp": utc_timestamp(),
+        })
+    except (requests.RequestException, ValueError) as error:
+        return source_error(error)
+
+
+def _historical_events(state_name, district_name):
+    return get_historical_events(
+        state=state_name or None,
+        district=district_name or None,
+    )
+
+
+@flood_risk_blueprint.get("/map")
+def flood_risk_map():
+    state_name = (request.args.get("state") or "").strip()
+    district_name = (request.args.get("district") or "").strip()
+    if not state_name:
+        return jsonify({"error": "state is required", "status": 400}), 400
+
+    try:
+        feature = get_feature(state_name, district_name)
+        if not feature:
+            return jsonify({
+                "status": "UNKNOWN",
+                "message": "The requested state or district boundary could not be verified.",
+                "units": [],
+                "historical_events": [],
+                "summary": {
+                    "high": 0,
+                    "moderate": 0,
+                    "low": 0,
+                    "historical": 0,
+                    "unknown": 0,
+                },
+                "data_source": "geoBoundaries gbOpen",
+                "timestamp": utc_timestamp(),
+            }), 404
+
+        events = _historical_events(state_name, district_name)
+        model_status = get_model_status("current_flood")
+        environmental = None
+        rainfall_measurements = None
+        collector_result = collect_current_forecast(feature["latitude"], feature["longitude"])
+        if collector_result.get("ok"):
+            environmental = collector_result
+            current = (collector_result.get("data") or {}).get("current") or {}
+            rainfall_measurements = current.get("precipitation")
+
+        unit_id = feature["geographic_id"] or f"{state_name}:{district_name or 'state'}"
+        district_risk = "unknown"
+        probability = None
+        latest_assessment = None
+        coverage = 0
+        missing_status = "insufficient validated coverage"
+        if model_status["available"]:
+            store = MonitoringStore(current_app.config["MONITORING_DATABASE_PATH"])
+            matching_locations = [
+                location for location in store.list_locations()
+                if location.get("state", "").casefold() == state_name.casefold()
+                and (
+                    not district_name
+                    or location.get("district", "").casefold() == district_name.casefold()
+                )
+            ]
+            if len(matching_locations) >= 3:
+                latest_by_location = {}
+                latest_assessment_times = []
+                for location in matching_locations:
+                    assessments = store.risk_assessments(location["id"])
+                    if assessments:
+                        latest = assessments[0]
+                        risk_category = str(latest.get("risk_category", "")).strip().lower()
+                        if risk_category in {"high", "high risk", "moderate", "moderate risk", "low", "low risk"}:
+                            latest_by_location[location["id"]] = latest
+                            latest_assessment_times.append(latest["created_at"])
+                coverage = (
+                    len(latest_by_location) / len(matching_locations)
+                    if matching_locations else 0
+                )
+                if len(latest_by_location) >= 3 and coverage >= 0.60:
+                    category_counts = {"high": 0, "moderate": 0, "low": 0}
+                    probabilities = []
+                    for assessment in latest_by_location.values():
+                        raw_category = str(assessment["risk_category"]).strip().lower()
+                        category = "high" if raw_category in {"high", "high risk"} else (
+                            "moderate" if raw_category in {"moderate", "moderate risk"} else "low"
+                        )
+                        category_counts[category] += 1
+                        if assessment.get("probability") is not None:
+                            probabilities.append(float(assessment["probability"]))
+                    district_risk = max(category_counts, key=category_counts.get)
+                    probability = sum(probabilities) / len(probabilities) if probabilities else None
+                    latest_assessment = max(latest_assessment_times)
+                    missing_status = None
+                else:
+                    missing_status = "minimum 3 validated location assessments and 60 percent coverage required"
+            else:
+                missing_status = "minimum 3 monitored locations with saved validated assessments required"
+        else:
+            missing_status = "verified model unavailable"
+
+        unit = {
+            "geographic_id": unit_id,
+            "name": district_name or state_name,
+            "state": state_name,
+            "district": district_name,
+            "latitude": feature["latitude"],
+            "longitude": feature["longitude"],
+            "geometry": feature["geometry"],
+            "risk_category": district_risk,
+            "probability": probability,
+            "confidence": None,
+            "rainfall": rainfall_measurements,
+            "environmental_source": (
+                environmental.get("source") if environmental else "Open-Meteo current/forecast"
+            ),
+            "environmental_status": "AVAILABLE" if environmental else "UNAVAILABLE",
+            "historical_event_count": len(events),
+            "assessment_timestamp": latest_assessment,
+            "data_coverage": coverage,
+            "missing_data_status": missing_status,
+            "model_status": model_status,
+        }
+
+        summary_counts = {
+            "high": 1 if district_risk == "high" else 0,
+            "moderate": 1 if district_risk == "moderate" else 0,
+            "low": 1 if district_risk == "low" else 0,
+            "historical": len(events),
+            "unknown": 1 if district_risk == "unknown" else 0,
+        }
+        return jsonify({
+            "status": "AVAILABLE",
+            "units": [unit],
+            "historical_events": [
+                {
+                    **event,
+                    "risk_category": "historical",
+                    "source": event["label_source"],
+                }
+                for event in events
+            ],
+            "summary": summary_counts,
+            "selected": {
+                "state": state_name,
+                "district": district_name,
+                "name": district_name or state_name,
+                "latitude": feature["latitude"],
+                "longitude": feature["longitude"],
+            },
+            "overall_district_risk": district_risk,
+            "data_coverage": coverage,
+            "latest_assessment": latest_assessment,
+            "data_source": "geoBoundaries gbOpen; Open-Meteo environmental estimates; source-attributed event catalogue",
+            "spatial_crs": "EPSG:4326",
+            "timestamp": utc_timestamp(),
+        })
+    except (requests.RequestException, ValueError, KeyError) as error:
+        return source_error(error)
+
+
+@flood_risk_blueprint.get("/summary")
+def flood_risk_summary():
+    response = flood_risk_map()
+    if isinstance(response, tuple):
+        return response
+    payload = response.get_json()
+    return jsonify({
+        "status": payload["status"],
+        "selected": payload["selected"],
+        "summary": payload["summary"],
+        "overall_district_risk": payload["overall_district_risk"],
+        "data_coverage": payload["data_coverage"],
+        "latest_assessment": payload["latest_assessment"],
+        "data_source": payload["data_source"],
+        "timestamp": payload["timestamp"],
+    })
+
+
+@flood_risk_blueprint.get("/historical")
+def flood_risk_historical():
+    state_name = (request.args.get("state") or "").strip()
+    district_name = (request.args.get("district") or "").strip()
+    events = _historical_events(state_name or None, district_name or None)
+    return jsonify({
+        "status": "AVAILABLE" if events else "NO_RESULTS",
+        "historical_events": [
+            {**event, "risk_category": "historical", "source": event["label_source"]}
+            for event in events
+        ],
+        "count": len(events),
+        "data_source": "data/processed/flood_events.csv",
+        "timestamp": utc_timestamp(),
+    })

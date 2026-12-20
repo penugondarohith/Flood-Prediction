@@ -148,3 +148,92 @@ def test_cors_allows_configured_frontend_origin(client):
     })
     assert response.status_code == 200
     assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example.vercel.app"
+
+
+def test_dynamic_location_routes_require_state_and_validate_missing_boundaries(client, monkeypatch):
+    missing_state = client.get("/api/locations/districts")
+    assert missing_state.status_code == 400
+
+    missing_geocode = client.get("/api/locations/geocode")
+    assert missing_geocode.status_code == 400
+
+    missing_map = client.get("/api/flood-risk/map")
+    assert missing_map.status_code == 400
+
+
+def test_location_states_return_geometry_and_district_filtering(client, monkeypatch):
+    from backend.routes import geospatial_routes
+
+    state_features = [{
+        "name": "Delhi",
+        "geographic_id": "IND-ADM1-Delhi",
+        "latitude": 28.6139,
+        "longitude": 77.2090,
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[77, 28], [77.5, 28], [77.5, 28.7], [77, 28.7], [77, 28]]],
+        },
+    }]
+    districts = [{
+        "name": "New Delhi",
+        "state": "Delhi",
+        "geographic_id": "IND-ADM2-New-Delhi",
+        "latitude": 28.6139,
+        "longitude": 77.2090,
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[77.1, 28.5], [77.3, 28.5], [77.3, 28.7], [77.1, 28.7], [77.1, 28.5]]],
+        },
+    }]
+    monkeypatch.setattr(geospatial_routes, "states", lambda: state_features)
+    monkeypatch.setattr(geospatial_routes, "districts", lambda state: districts if state == "Delhi" else [])
+
+    states_response = client.get("/api/locations/states")
+    assert states_response.status_code == 200
+    assert states_response.get_json()["states"][0]["geometry"]["type"] == "Polygon"
+
+    districts_response = client.get("/api/locations/districts?state=Delhi")
+    assert districts_response.status_code == 200
+    assert districts_response.get_json()["districts"][0]["name"] == "New Delhi"
+
+
+def test_flood_risk_map_never_fabricates_model_risk(client, monkeypatch):
+    from backend.routes import geospatial_routes
+    from backend.services import dashboard_data
+
+    monkeypatch.setattr(geospatial_routes, "get_feature", lambda state, district=None: {
+        "geographic_id": "IND-ADM2-New-Delhi",
+        "name": district or state,
+        "state": state,
+        "district": district,
+        "latitude": 28.6139,
+        "longitude": 77.2090,
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[77.1, 28.5], [77.3, 28.5], [77.3, 28.7], [77.1, 28.7], [77.1, 28.5]]],
+        },
+    })
+    monkeypatch.setattr(
+        dashboard_data,
+        "_read_events",
+        lambda: [],
+    )
+    monkeypatch.setattr(geospatial_routes, "collect_current_forecast", lambda *_: {
+        "ok": False,
+        "source": "https://api.open-meteo.com/v1/forecast",
+        "error": "simulated unavailable",
+    })
+
+    response = client.get("/api/flood-risk/map?state=Delhi&district=New%20Delhi")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["units"][0]["risk_category"] == "unknown"
+    assert payload["overall_district_risk"] == "unknown"
+    assert payload["units"][0]["probability"] is None
+    assert payload["summary"] == {
+        "high": 0,
+        "moderate": 0,
+        "low": 0,
+        "historical": 0,
+        "unknown": 1,
+    }

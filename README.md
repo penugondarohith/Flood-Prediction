@@ -16,6 +16,12 @@ India-wide dashboard for verified historical flood records, environmental monito
 
 These are the only application navigation items and page routes. Unknown paths redirect to `/`.
 
+## Dynamic Flood Risk Map
+
+The `/map` page loads Indian state and district boundaries dynamically from the public `geoBoundaries gbOpen` GeoJSON service and uses OpenStreetMap Nominatim for optional location search. State and district boundaries are returned in WGS84 (`EPSG:4326`). The map includes High, Moderate, Low, Historical Event, and Unknown layers.
+
+District-level model risk is not inferred from a single observation. It is displayed only when the verified current-flood model is available and at least three monitored locations have saved high/moderate/low assessments covering at least 60% of the matched locations. Missing model data, environmental data, or coverage is shown as Unknown/Insufficient Data. Historical events remain separate blue markers and do not imply current flood risk.
+
 ## Architecture
 
 - **Frontend:** React, Vite, React Router, Tailwind CSS, React Leaflet, Recharts.

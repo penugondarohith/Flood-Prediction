@@ -31,6 +31,23 @@ function monitoringRequest(path, options = {}) {
 }
 
 export const api = {
+  locationStates: () => request("/api/locations/states"),
+  locationDistricts: (state) =>
+    request(`/api/locations/districts?state=${encodeURIComponent(state)}`),
+  locationGeocode: (query, state, district) =>
+    request(`/api/locations/geocode?q=${encodeURIComponent(query)}&state=${encodeURIComponent(state || "")}&district=${encodeURIComponent(district || "")}`),
+  floodRiskMap: (filters = {}) => {
+    const query = new URLSearchParams(filters).toString();
+    return request(`/api/flood-risk/map${query ? `?${query}` : ""}`);
+  },
+  floodRiskSummary: (filters = {}) => {
+    const query = new URLSearchParams(filters).toString();
+    return request(`/api/flood-risk/summary${query ? `?${query}` : ""}`);
+  },
+  floodRiskHistorical: (filters = {}) => {
+    const query = new URLSearchParams(filters).toString();
+    return request(`/api/flood-risk/historical${query ? `?${query}` : ""}`);
+  },
   datasetSummary: () => request("/api/datasets/summary"),
   environmentHistorical: (latitude, longitude, startDate, endDate) =>
     request(`/api/environment/historical?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`),

@@ -14,6 +14,7 @@ try:
     from .routes.prediction_routes import prediction_blueprint
     from .routes.flood_routes import flood_blueprint
     from .routes.monitoring_routes import monitoring_blueprint
+    from .routes.geospatial_routes import locations_blueprint, flood_risk_blueprint
     from .services.monitoring_store import MonitoringStore
     from .services.monitoring_scheduler import start_scheduler
 except ImportError:
@@ -24,6 +25,7 @@ except ImportError:
     from routes.prediction_routes import prediction_blueprint
     from routes.flood_routes import flood_blueprint
     from routes.monitoring_routes import monitoring_blueprint
+    from routes.geospatial_routes import locations_blueprint, flood_risk_blueprint
     from services.monitoring_store import MonitoringStore
     from services.monitoring_scheduler import start_scheduler
 
@@ -48,6 +50,8 @@ def create_app(config_name=None, overrides=None):
     app.register_blueprint(prediction_blueprint)
     app.register_blueprint(flood_blueprint)
     app.register_blueprint(monitoring_blueprint)
+    app.register_blueprint(locations_blueprint)
+    app.register_blueprint(flood_risk_blueprint)
     register_error_handlers(app)
     start_scheduler(app)
 

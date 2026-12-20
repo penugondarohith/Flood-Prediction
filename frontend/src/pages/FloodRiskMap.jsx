@@ -1,220 +1,497 @@
-import { useEffect, useMemo, useState } from "react";
-import { CircleMarker, MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import {
+  CircleMarker,
+  GeoJSON,
+  MapContainer,
+  Popup,
+  TileLayer,
+  useMap,
+} from "react-leaflet";
 import { api } from "../services/api";
 
 const RISK_COLORS = {
-  high: "#dc2626",
-  moderate: "#f97316",
-  low: "#16a34a",
-  unknown: "#9ca3af",
+  high: "#EF4444",
+  moderate: "#F97316",
+  low: "#22C55E",
+  historical: "#3B82F6",
+  unknown: "#9CA3AF",
 };
 
-function normalizedRiskTier(value) {
+function FitSelectedFeature({ geometry, latitude, longitude }) {
+  const map = useMap();
+  useEffect(() => {
+    if (geometry) {
+      const layer = L.geoJSON({ type: "Feature", properties: {}, geometry });
+      if (layer) map.fitBounds(layer.getBounds(), { padding: [24, 24], maxZoom: 10 });
+    } else if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      map.setView([latitude, longitude], 8);
+    }
+  }, [map, geometry, latitude, longitude]);
+  return null;
+}
+
+function normalizedRisk(value) {
   const category = String(value || "").trim().toLowerCase();
   if (category === "high" || category === "high risk") return "high";
   if (category === "moderate" || category === "moderate risk") return "moderate";
   if (category === "low" || category === "low risk") return "low";
+  if (category === "historical") return "historical";
   return "unknown";
 }
 
-function matchesSearch(record, query) {
-  if (!query) return true;
-  return [record.name, record.state, record.district, record.event_id]
-    .some((value) => String(value || "").toLowerCase().includes(query));
+function categoryLabel(category) {
+  return {
+    high: "HIGH RISK",
+    moderate: "MODERATE RISK",
+    low: "LOW RISK",
+    historical: "HISTORICAL EVENT",
+    unknown: "UNKNOWN / INSUFFICIENT DATA",
+  }[category];
 }
 
 export default function FloodRiskMap() {
-  const [events, setEvents] = useState([]);
-  const [locations, setLocations] = useState([]);
-  const [assessments, setAssessments] = useState([]);
-  const [stateFilter, setStateFilter] = useState("");
-  const [districtFilter, setDistrictFilter] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [search, setSearch] = useState("");
-  const [riskFilter, setRiskFilter] = useState("all");
-  const [loading, setLoading] = useState(true);
+  const [states, setStates] = useState([]);
+  const [districts, setDistricts] = useState([]);
+  const [stateName, setStateName] = useState("");
+  const [districtName, setDistrictName] = useState("");
+  const [locationQuery, setLocationQuery] = useState("");
+  const [cityName, setCityName] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [mapData, setMapData] = useState(null);
+  const [loadingStates, setLoadingStates] = useState(true);
+  const [loadingDistricts, setLoadingDistricts] = useState(false);
+  const [loadingMap, setLoadingMap] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
-  const [locationsError, setLocationsError] = useState("");
-  const [riskError, setRiskError] = useState("");
-  const [note, setNote] = useState("");
+  const [visibleLayers, setVisibleLayers] = useState({
+    high: true,
+    moderate: true,
+    low: true,
+    historical: true,
+    unknown: true,
+  });
+  const searchSequence = useRef(0);
 
-  async function loadEvents(filters = {}) {
-    setLoading(true);
+  useEffect(() => {
+    let active = true;
+    setLoadingStates(true);
+    api.locationStates()
+      .then((result) => {
+        if (active) setStates(result.states || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoadingStates(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setDistrictName("");
+    setDistricts([]);
+    setCityName("");
+    if (!stateName) return () => { active = false; };
+    setLoadingDistricts(true);
+    api.locationDistricts(stateName)
+      .then((result) => {
+        if (active) setDistricts(result.districts || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setLoadingDistricts(false);
+      });
+    return () => { active = false; };
+  }, [stateName]);
+
+  const units = (mapData?.units || []).filter((unit) => visibleLayers[normalizedRisk(unit.risk_category)]);
+  const historicalEvents = visibleLayers.historical ? (mapData?.historical_events || []) : [];
+  const summary = mapData?.summary || { high: 0, moderate: 0, low: 0, historical: 0, unknown: 0 };
+
+  const orderedLocations = useMemo(() => {
+    const order = { high: 0, moderate: 1, low: 2, historical: 3, unknown: 4 };
+    const unitLocations = units.map((unit) => ({
+      category: normalizedRisk(unit.risk_category),
+      name: unit.name,
+      latitude: unit.latitude,
+      longitude: unit.longitude,
+      detail: unit,
+    }));
+    const eventLocations = historicalEvents.map((event) => ({
+      category: "historical",
+      name: [event.state, event.district].filter(Boolean).join(" / ") || `Event ${event.event_id || ""}`,
+      latitude: event.latitude,
+      longitude: event.longitude,
+      detail: event,
+    }));
+    return [...unitLocations, ...eventLocations].sort((left, right) =>
+      order[left.category] - order[right.category] || left.name.localeCompare(right.name));
+  }, [units, historicalEvents]);
+
+  async function searchLocation(query = locationQuery) {
+    const searchText = query || cityName;
+    if (!searchText) {
+      setError("Enter a location name or coordinates before searching.");
+      return;
+    }
+    const sequence = ++searchSequence.current;
+    setSearching(true);
     setError("");
     try {
-      const result = await api.historicalFloods(filters);
-      setEvents(result.events || []);
-      setNote(result.note || "");
+      const result = await api.locationGeocode(searchText, stateName, districtName);
+      if (sequence !== searchSequence.current) return;
+      setSearchResults(result.results || []);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
-      setLoading(false);
+      if (sequence === searchSequence.current) setSearching(false);
     }
   }
 
-  useEffect(() => {
-    loadEvents();
-    api.monitoringLocations()
-      .then((result) => setLocations(result.locations || []))
-      .catch((requestError) => setLocationsError(requestError.message));
-    api.monitoringRiskAssessments()
-      .then((result) => setAssessments(result.risk_assessments || []))
-      .catch((requestError) => setRiskError(requestError.message));
-  }, []);
-
-  const assessmentByLocation = useMemo(() => {
-    const result = new Map();
-    for (const assessment of assessments) {
-      if (!result.has(assessment.location_id)) result.set(assessment.location_id, assessment);
+  async function applySearch(event) {
+    event?.preventDefault();
+    setError("");
+    if (!stateName) {
+      setError("State is required.");
+      return;
     }
-    return result;
-  }, [assessments]);
-  const states = useMemo(() => [...new Set([
-    ...events.map((record) => record.state),
-    ...locations.map((record) => record.state),
-  ].filter(Boolean))].sort(), [events, locations]);
-  const districts = useMemo(() => [...new Set([
-    ...events.map((record) => record.district),
-    ...locations.map((record) => record.district),
-  ].filter(Boolean))].sort(), [events, locations]);
+    if (!districtName) {
+      setError("District is required.");
+      return;
+    }
+    let resultLocation = null;
+    if (locationQuery.trim()) {
+      setSearching(true);
+      try {
+        const searchResult = await api.locationGeocode(locationQuery, stateName, districtName);
+        resultLocation = searchResult.results?.[0] || null;
+        setSearchResults(searchResult.results || []);
+      } catch (requestError) {
+        setError(requestError.message);
+        setSearching(false);
+        return;
+      } finally {
+        setSearching(false);
+      }
+    }
 
-  const query = search.trim().toLowerCase();
-  const selectedEvents = events.filter((record) =>
-    matchesSearch(record, query)
-    && (!stateFilter || record.state === stateFilter)
-    && (!districtFilter || record.district === districtFilter));
-  const selectedLocations = locations.filter((location) => {
-    const assessment = assessmentByLocation.get(location.id);
-    const tier = normalizedRiskTier(assessment?.risk_category);
-    return matchesSearch(location, query)
-      && (!stateFilter || location.state === stateFilter)
-      && (!districtFilter || location.district === districtFilter)
-      && (riskFilter === "all" || tier === riskFilter);
-  });
+    if (latitude && longitude) {
+      const parsedLatitude = Number(latitude);
+      const parsedLongitude = Number(longitude);
+      if (!Number.isFinite(parsedLatitude) || parsedLatitude < 6 || parsedLatitude > 38
+        || !Number.isFinite(parsedLongitude) || parsedLongitude < 68 || parsedLongitude > 98) {
+        setError("Coordinates must be within the project India bounds.");
+        return;
+      }
+    }
 
-  function applyFilters(event) {
-    event.preventDefault();
-    const filters = {};
-    if (stateFilter) filters.state = stateFilter;
-    if (districtFilter) filters.district = districtFilter;
-    if (startDate) filters.start_date = startDate;
-    if (endDate) filters.end_date = endDate;
-    loadEvents(filters);
+    setLoadingMap(true);
+    try {
+      const result = await api.floodRiskMap({
+        state: stateName,
+        district: districtName,
+        ...(cityName ? { location: cityName } : {}),
+        ...(latitude ? { latitude } : {}),
+        ...(longitude ? { longitude } : {}),
+        ...(resultLocation ? { search_latitude: resultLocation.latitude, search_longitude: resultLocation.longitude } : {}),
+      });
+      setMapData({
+        ...result,
+        selected: {
+          ...result.selected,
+          name: cityName || locationQuery || districtName,
+          latitude: latitude ? Number(latitude) : (resultLocation?.latitude || result.selected?.latitude),
+          longitude: longitude ? Number(longitude) : (resultLocation?.longitude || result.selected?.longitude),
+        },
+      });
+    } catch (requestError) {
+      setError(requestError.message);
+      setMapData(null);
+    } finally {
+      setLoadingMap(false);
+    }
   }
+
+  function resetFilters() {
+    setStateName("");
+    setDistrictName("");
+    setDistricts([]);
+    setLocationQuery("");
+    setCityName("");
+    setLatitude("");
+    setLongitude("");
+    setSearchResults([]);
+    setMapData(null);
+    setError("");
+  }
+
+  function selectSearchResult(result) {
+    setLocationQuery(result.short_name || result.name);
+    setCityName(result.city || result.short_name || "");
+    setLatitude(String(result.latitude));
+    setLongitude(String(result.longitude));
+  }
+
+  function zoomToLocation(location) {
+    setMapData((current) => current ? {
+      ...current,
+      selected: {
+        ...current.selected,
+        name: location.name,
+        latitude: location.latitude,
+        longitude: location.longitude,
+      },
+    } : current);
+  }
+
+  const initialBoundsSelected = !mapData?.selected
+    ? states.find((item) => item.name === stateName)
+    : null;
+  const selectedFeature = mapData?.units?.[0]?.geometry
+    ? mapData.units[0]
+    : initialBoundsSelected;
 
   return (
     <div>
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">Verified locations and model-gated risk</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">Dynamic India flood-risk geography</p>
         <h1 className="mt-1 text-3xl font-bold text-navy">Flood Risk Map</h1>
         <p className="mt-2 text-sm text-slate-600">
-          The map shows source-attributed historical events and saved monitored locations. Risk colors are used only when a stored, validated model assessment provides a supported risk tier.
+          Administrative boundaries and location search use external sources. Model risk values are displayed only for validated assessments; otherwise locations remain unknown.
         </p>
       </header>
 
-      <form onSubmit={applyFilters} className="mt-5 grid gap-3 rounded-lg bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-sm">Search locations
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, event, state, or district" className="mt-1 block w-full rounded border px-3 py-2" />
-        </label>
-        <label className="text-sm">State / union territory
-          <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2">
-            <option value="">All available states</option>
-            {states.map((state) => <option key={state} value={state}>{state}</option>)}
-          </select>
-        </label>
-        <label className="text-sm">District
-          <select value={districtFilter} onChange={(event) => setDistrictFilter(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2">
-            <option value="">All available districts</option>
-            {districts.map((district) => <option key={district} value={district}>{district}</option>)}
-          </select>
-        </label>
-        <label className="text-sm">Risk category
-          <select value={riskFilter} onChange={(event) => setRiskFilter(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2">
-            <option value="all">All categories</option>
-            <option value="high">High</option>
-            <option value="moderate">Moderate</option>
-            <option value="low">Low</option>
-            <option value="unknown">Unknown / insufficient data</option>
-          </select>
-        </label>
-        <label className="text-sm">Historical event from
-          <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" />
-        </label>
-        <label className="text-sm">Historical event to
-          <input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" />
-        </label>
-        <button className="self-end rounded bg-aqua px-4 py-2 text-white sm:col-span-2 lg:col-span-2">Apply filters</button>
+      <form onSubmit={applySearch} className="mt-5 rounded-lg bg-white p-4 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          <label className="text-sm">State <span className="text-red-600">*</span>
+            <select required value={stateName} onChange={(event) => setStateName(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2">
+              <option value="">Select state / UT</option>
+              {states.map((state) => <option key={state.geographic_id || state.name} value={state.name}>{state.name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">District <span className="text-red-600">*</span>
+            <select required value={districtName} onChange={(event) => setDistrictName(event.target.value)} disabled={!stateName || loadingDistricts} className="mt-1 block w-full rounded border px-3 py-2">
+              <option value="">Select district</option>
+              {districts.map((district) => <option key={district.geographic_id || district.name} value={district.name}>{district.name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">City, town, or village
+            <input value={cityName} onChange={(event) => setCityName(event.target.value)} placeholder="Optional" className="mt-1 block w-full rounded border px-3 py-2" />
+          </label>
+          <label className="text-sm">Specific location search
+            <input value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Location or place name" className="mt-1 block w-full rounded border px-3 py-2" />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-sm">Latitude
+              <input type="number" step="any" min="-90" max="90" value={latitude} onChange={(event) => setLatitude(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" />
+            </label>
+            <label className="text-sm">Longitude
+              <input type="number" step="any" min="-180" max="180" value={longitude} onChange={(event) => setLongitude(event.target.value)} className="mt-1 block w-full rounded border px-3 py-2" />
+            </label>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="submit" disabled={loadingMap || loadingStates || loadingDistricts} className="rounded bg-aqua px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+            {loadingMap ? "Assessing…" : "Search Location"}
+          </button>
+          <button type="button" disabled={searching || !locationQuery} onClick={() => searchLocation()} className="rounded border border-aqua px-4 py-2 text-sm text-aqua disabled:opacity-50">
+            {searching ? "Searching…" : "Search by Name"}
+          </button>
+          <button type="button" onClick={resetFilters} className="rounded border border-slate-300 px-4 py-2 text-sm text-slate-700">Reset Filters</button>
+        </div>
+        {searchResults.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {searchResults.map((result, index) => (
+              <button type="button" key={`${result.latitude}-${result.longitude}-${index}`} onClick={() => selectSearchResult(result)} className="max-w-xs rounded border px-3 py-2 text-left text-xs hover:border-aqua">
+                {result.short_name || result.name}
+              </button>
+            ))}
+          </div>
+        )}
       </form>
 
-      <div className="mt-4 flex flex-wrap gap-3 rounded-lg bg-white p-4 text-xs text-slate-700 shadow-sm" aria-label="Map legend">
+      <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg bg-white p-4 shadow-sm sm:grid-cols-5" aria-label="Map category filters">
         {[
-          ["high", "High risk"],
-          ["moderate", "Moderate risk"],
-          ["low", "Low risk"],
-          ["unknown", "Unknown / insufficient data"],
-        ].map(([tier, label]) => (
-          <span key={tier} className="inline-flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full" style={{ backgroundColor: RISK_COLORS[tier] }} />
+          ["high", "HIGH RISK"],
+          ["moderate", "MODERATE RISK"],
+          ["low", "LOW RISK"],
+          ["historical", "HISTORICAL EVENT"],
+          ["unknown", "UNKNOWN"],
+        ].map(([category, label]) => (
+          <button
+            key={category}
+            type="button"
+            aria-pressed={visibleLayers[category]}
+            onClick={() => setVisibleLayers((current) => ({ ...current, [category]: !current[category] }))}
+            className={`rounded border px-3 py-2 text-xs font-semibold ${visibleLayers[category] ? "opacity-100" : "opacity-40"}`}
+            style={{ borderColor: RISK_COLORS[category], color: RISK_COLORS[category] }}
+          >
+            <span className="mr-2 inline-block h-3 w-3 rounded-full" style={{ backgroundColor: RISK_COLORS[category] }} />
             {label}
-          </span>
+          </button>
         ))}
-        <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-blue-800" />Historical event</span>
       </div>
 
-      {loading && <p className="mt-4 text-slate-600">Loading verified locations…</p>}
-      {error && <p role="alert" className="mt-4 rounded bg-red-50 p-4 text-red-700">{error}</p>}
-      {locationsError && <p role="alert" className="mt-2 rounded bg-amber-50 p-3 text-sm text-amber-900">Monitoring locations unavailable: {locationsError}</p>}
-      {riskError && <p role="alert" className="mt-2 rounded bg-amber-50 p-3 text-sm text-amber-900">Saved model assessments unavailable: {riskError}</p>}
-      {!loading && !error && !selectedEvents.length && !selectedLocations.length && (
-        <p className="mt-4 rounded border border-amber-200 bg-amber-50 p-4 text-amber-900">
-          {note || "No verified locations match these filters. No risk zones are inferred from missing data."}
-        </p>
-      )}
+      {error && <p role="alert" className="mt-4 rounded border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+      {loadingStates && <p className="mt-4 text-sm text-slate-600">Loading authoritative state boundaries…</p>}
 
-      <div className="mt-5 h-[560px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <MapContainer center={[22.5937, 78.9629]} zoom={5} scrollWheelZoom className="h-full w-full">
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {riskFilter === "all" && selectedEvents.map((record, index) => (
-            <Marker key={`event-${record.event_id}-${record.event_date}-${index}`} position={[record.latitude, record.longitude]}>
-              <Popup>
-                <strong>Historical flood observation</strong>
-                <br />Date: {record.event_date}
-                <br />State / district: {[record.state, record.district].filter(Boolean).join(" / ") || "Not recorded"}
-                <br />Source: {record.label_source}
-                <br />Historical observation only; not a current risk classification.
-              </Popup>
-            </Marker>
-          ))}
-          {selectedLocations.map((location) => {
-            const assessment = assessmentByLocation.get(location.id);
-            const tier = normalizedRiskTier(assessment?.risk_category);
-            return (
-              <CircleMarker
-                key={`location-${location.id}`}
-                center={[location.latitude, location.longitude]}
-                radius={8}
-                pathOptions={{ color: RISK_COLORS[tier], fillColor: RISK_COLORS[tier], fillOpacity: 0.8 }}
+      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="h-[560px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+          <MapContainer center={[22.5937, 78.9629]} zoom={5} scrollWheelZoom className="h-full w-full">
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            {!mapData && visibleLayers.unknown && states.map((state) => (
+              <GeoJSON
+                key={state.geographic_id || state.name}
+                data={{ type: "Feature", properties: { name: state.name }, geometry: state.geometry }}
+                style={{ color: RISK_COLORS.unknown, fillColor: RISK_COLORS.unknown, fillOpacity: 0.12, weight: 1 }}
               >
                 <Popup>
-                  <strong>{location.name}</strong>
-                  <br />Monitored location · {[location.state, location.district].filter(Boolean).join(" / ") || "Administrative area not recorded"}
-                  <br />Risk: {assessment ? assessment.risk_category : "Unknown / insufficient data"}
-                  {assessment && <><br />Model: {assessment.model_version}<br />Assessed: {assessment.created_at}</>}
-                  {!assessment && <><br />No saved model assessment; this marker does not indicate flood risk.</>}
+                  <strong>{state.name}</strong><br />
+                  Unknown / insufficient data until a district and assessment are available.
+                </Popup>
+              </GeoJSON>
+            ))}
+            {units.map((unit) => (
+              <GeoJSON
+                key={unit.geographic_id}
+                data={{ type: "Feature", properties: { name: unit.name }, geometry: unit.geometry }}
+                style={{
+                  color: RISK_COLORS[normalizedRisk(unit.risk_category)],
+                  fillColor: RISK_COLORS[normalizedRisk(unit.risk_category)],
+                  fillOpacity: 0.35,
+                  weight: 2,
+                }}
+              >
+                <Popup>
+                  <strong>{unit.name}</strong>
+                  <br />State: {unit.state}
+                  <br />District: {unit.district || "Not specified"}
+                  <br />Risk: {categoryLabel(normalizedRisk(unit.risk_category))}
+                  <br />Probability/confidence: {unit.probability != null ? `${(unit.probability * 100).toFixed(1)}%` : "Unavailable"}
+                  <br />Rainfall: {unit.rainfall != null ? `${unit.rainfall} mm` : "Unavailable"}
+                  <br />Elevation/slope/river distance: Unavailable
+                  <br />Historical flood events: {unit.historical_event_count}
+                  <br />Source: {unit.environmental_source}
+                  <br />Assessment: {unit.assessment_timestamp || "Unavailable"}
+                  <br />Missing data: {unit.missing_data_status}
+                </Popup>
+              </GeoJSON>
+            ))}
+            {historicalEvents.map((event, index) => (
+              <CircleMarker
+                key={`historical-${event.event_id || index}-${event.event_date}`}
+                center={[event.latitude, event.longitude]}
+                radius={7}
+                pathOptions={{ color: RISK_COLORS.historical, fillColor: RISK_COLORS.historical, fillOpacity: 0.9 }}
+              >
+                <Popup>
+                  <strong>Historical flood event</strong>
+                  <br />State: {event.state || "Not recorded"}
+                  <br />District: {event.district || "Not recorded"}
+                  <br />Location: {[event.state, event.district].filter(Boolean).join(" / ") || "Coordinates"}
+                  <br />Event date: {event.event_date}
+                  <br />Source: {event.source || event.label_source}
+                  <br />This event is not a current risk classification.
                 </Popup>
               </CircleMarker>
+            ))}
+            {mapData?.selected?.latitude != null && mapData?.selected?.longitude != null && (
+              <CircleMarker
+                center={[mapData.selected.latitude, mapData.selected.longitude]}
+                radius={9}
+                pathOptions={{ color: "#0F172A", fillColor: RISK_COLORS.unknown, fillOpacity: 0.65, weight: 3 }}
+              >
+                <Popup>
+                  <strong>{mapData.selected.name}</strong>
+                  <br />State: {mapData.selected.state}
+                  <br />District: {mapData.selected.district || "Not specified"}
+                  <br />Coordinates: {mapData.selected.latitude}, {mapData.selected.longitude}
+                </Popup>
+              </CircleMarker>
+            )}
+            {selectedFeature && (
+              <FitSelectedFeature
+                geometry={selectedFeature.geometry}
+                latitude={mapData?.selected?.latitude ?? selectedFeature.latitude}
+                longitude={mapData?.selected?.longitude ?? selectedFeature.longitude}
+              />
+            )}
+          </MapContainer>
+        </div>
+
+        <aside className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
+          <h2 className="font-semibold text-navy">Categorized locations</h2>
+          {orderedLocations.length === 0 && (
+            <p className="rounded bg-slate-50 p-3 text-sm text-slate-600">
+              Select a state and district to load available boundaries, environmental measurements, and historical records.
+            </p>
+          )}
+          {["high", "moderate", "low", "historical", "unknown"].map((category) => {
+            const locations = orderedLocations.filter((item) => item.category === category);
+            if (!locations.length) return null;
+            return (
+              <section key={category}>
+                <h3 className="text-xs font-bold" style={{ color: RISK_COLORS[category] }}>{categoryLabel(category)}</h3>
+                <div className="mt-1 space-y-1">
+                  {locations.map((location, index) => (
+                    <button
+                      type="button"
+                      key={`${category}-${location.name}-${index}`}
+                      onClick={() => zoomToLocation(location)}
+                      className="block w-full rounded border px-2 py-2 text-left text-xs text-slate-700 hover:border-aqua"
+                    >
+                      {location.name}
+                      {location.detail?.event_date && <span className="block text-slate-500">{location.detail.event_date}</span>}
+                      {location.detail?.probability != null && <span className="block text-slate-500">{(location.detail.probability * 100).toFixed(1)}% probability</span>}
+                    </button>
+                  ))}
+                </div>
+              </section>
             );
           })}
-        </MapContainer>
+        </aside>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Visible records: {riskFilter === "all" ? selectedEvents.length : 0} historical events and {selectedLocations.length} monitored locations.
-        Administrative boundary polygons are not displayed unless verified boundary data is available.
-      </p>
+
+      <section className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="Flood risk summary">
+        {[
+          ["high", "High-risk areas", summary.high],
+          ["moderate", "Moderate-risk areas", summary.moderate],
+          ["low", "Low-risk areas", summary.low],
+          ["historical", "Historical flood events", summary.historical],
+          ["unknown", "Unknown / insufficient data", summary.unknown],
+        ].map(([category, title, value]) => (
+          <article key={category} className="rounded-lg border-l-4 bg-white p-4 shadow-sm" style={{ borderLeftColor: RISK_COLORS[category] }}>
+            <p className="text-sm text-slate-500">{title}</p>
+            <p className="mt-1 text-2xl font-bold text-navy">{value}</p>
+          </article>
+        ))}
+      </section>
+
+      {mapData && (
+        <section className="mt-4 rounded-lg bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-navy">Selected area assessment</h2>
+          <div className="mt-3 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 xl:grid-cols-4">
+            <p><strong>State:</strong> {mapData.selected?.state || stateName || "Not selected"}</p>
+            <p><strong>District:</strong> {mapData.selected?.district || districtName || "Not selected"}</p>
+            <p><strong>Location:</strong> {mapData.selected?.name || "District boundary"}</p>
+            <p><strong>Total assessed units:</strong> {mapData.units?.length || 0}</p>
+            <p><strong>Data coverage:</strong> {(mapData.data_coverage || 0) * 100}%</p>
+            <p><strong>Overall district risk:</strong> {categoryLabel(normalizedRisk(mapData.overall_district_risk))}</p>
+            <p><strong>Latest assessment:</strong> {mapData.latest_assessment || "Unavailable"}</p>
+            <p><strong>Data source:</strong> {mapData.data_source}</p>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
