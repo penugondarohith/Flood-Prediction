@@ -7,13 +7,11 @@ try:
     from ..services.dashboard_data import get_historical_events, get_model_status
     from ..services.geospatial_locations import districts, geocode, get_feature, states
     from ..services.monitoring_store import MonitoringStore
-    from ..services.data_collection.open_meteo_collector import collect_current_forecast
     from ..services.monitoring_store import MonitoringStore
 except ImportError:
     from services.dashboard_data import get_historical_events, get_model_status
     from services.geospatial_locations import districts, geocode, get_feature, states
     from services.monitoring_store import MonitoringStore
-    from services.data_collection.open_meteo_collector import collect_current_forecast
     from services.monitoring_store import MonitoringStore
 
 
@@ -142,11 +140,6 @@ def flood_risk_map():
         model_status = get_model_status("current_flood")
         environmental = None
         rainfall_measurements = None
-        collector_result = collect_current_forecast(feature["latitude"], feature["longitude"])
-        if collector_result.get("ok"):
-            environmental = collector_result
-            current = (collector_result.get("data") or {}).get("current") or {}
-            rainfall_measurements = current.get("precipitation")
 
         unit_id = feature["geographic_id"] or f"{state_name}:{district_name or 'state'}"
         district_risk = "unknown"
@@ -214,7 +207,7 @@ def flood_risk_map():
             "confidence": None,
             "rainfall": rainfall_measurements,
             "environmental_source": (
-                environmental.get("source") if environmental else "Open-Meteo current/forecast"
+                environmental.get("source") if environmental else "Open-Meteo current/forecast (not retrieved)"
             ),
             "environmental_status": "AVAILABLE" if environmental else "UNAVAILABLE",
             "historical_event_count": len(events),

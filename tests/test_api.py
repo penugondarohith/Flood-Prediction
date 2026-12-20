@@ -218,12 +218,6 @@ def test_flood_risk_map_never_fabricates_model_risk(client, monkeypatch):
         "_read_events",
         lambda: [],
     )
-    monkeypatch.setattr(geospatial_routes, "collect_current_forecast", lambda *_: {
-        "ok": False,
-        "source": "https://api.open-meteo.com/v1/forecast",
-        "error": "simulated unavailable",
-    })
-
     response = client.get("/api/flood-risk/map?state=Delhi&district=New%20Delhi")
     assert response.status_code == 200
     payload = response.get_json()
