@@ -38,7 +38,7 @@ React Monitoring page
   -> SQLite monitoring store
   -> source-attributed observations, forecasts, retrieval logs, and advisory alerts
   -> history/status APIs
-  -> React trend chart, Alert Center, and distinct map markers
+  -> React environmental trends, combined monitoring alerts, and distinct map markers
 ```
 
 The local SQLite database is ignored by Git and stores provider timestamps, retrieval timestamps, units, source IDs, data-kind, and quality notes. Current provider estimates and forecasts are not direct station observations. The optional scheduler is disabled by default and uses a SQLite lease; production use requires durable single-instance storage. Horizontal scale requires a shared database and dedicated scheduler. Flood-risk records are written only after the existing verified-model readiness gate; the current repository has no qualifying model and therefore emits no assessments.

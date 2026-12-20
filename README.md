@@ -1,238 +1,166 @@
-# Environmental Flood Detection & Geospatial Prediction System
+# Environmental Flood Detection & Geospatial Prediction
 
-## Introduction
+India-wide dashboard for verified historical flood records, environmental monitoring, model-gated flood prediction, and geospatial review. The system does not fabricate flood observations, risk tiers, model metrics, or predictions. Prediction is disabled unless the backend validates a real model artifact, matching training data, and documented validation evidence.
 
-This repository contains the Phase 1-4 foundation and interactive dashboard for a full-stack environmental flood system covering India. Environmental API access and status-driven visualization are available; flood predictions remain disabled until a verified model and validated training data are provided.
+## Seven dashboard modules
 
-## Problem Statement
+| Page | Route | Purpose |
+|---|---|---|
+| Dashboard | `/` | Actual monitoring status, historical-record counts, recent advisory alerts, model readiness, and links to the six other modules |
+| Flood Risk Map | `/map` | OpenStreetMap view of source-attributed historical events and monitored locations; model risk tiers appear only when recorded and supported |
+| Flood Prediction | `/predict` | Coordinate selection, feature validation, environmental context, and inference through the verified backend model gate |
+| Monitoring & Alerts | `/monitoring` | Monitoring locations, provider history, source freshness, and advisory-alert review/acknowledgement |
+| Disaster Response | `/response` | General preparedness information, verified emergency contact links, and available validated local assessments |
+| Analytics | `/analytics` | Historical-record trends, saved model-assessment summaries, monitoring time series, and validation status |
+| Historical & Reports | `/historical` | Filtered historical event records, archived rainfall series, saved assessments, and CSV downloads |
 
-Flood assessment requires reproducible integration of meteorological, elevation, land-cover, radar, river-network, and historical disaster data. This project will provide a structured path from public datasets to geospatial analysis and machine-learning outputs.
-
-## Objectives
-
-1. Historical flood detection using satellite observations.
-2. Future flood probability prediction using machine learning.
-3. Geospatial flood susceptibility mapping.
-
-## Phase 1 Features
-
-- Flask REST API
-- React/Vite dashboard
-- Tailwind responsive layout
-- React Router navigation
-- Recharts-ready frontend
-- React Leaflet base map
-- Explicit planned dataset catalogue
-- Honest pending-module status
-- Environment-based CORS
-- Vercel and Render configuration
-
-No flood statistics, historical events, model accuracy, or prediction values are fabricated.
+These are the only application navigation items and page routes. Unknown paths redirect to `/`.
 
 ## Architecture
 
-See [docs/architecture.md](docs/architecture.md).
+- **Frontend:** React, Vite, React Router, Tailwind CSS, React Leaflet, Recharts.
+- **Backend:** Flask REST API, Flask-CORS, Joblib, pandas, scikit-learn.
+- **Geospatial/data pipeline:** GeoPandas, Rasterio, Shapely, source-specific collection and validation utilities.
+- **Monitoring persistence:** SQLite for local/single-instance use; use durable storage or a managed database for production persistence.
+- **Maps:** OpenStreetMap base tiles. Map markers are records, not inferred flood extents.
 
-## Technology Stack
+The React application calls Flask using `VITE_API_URL`. The backend validates model artifacts and provenance before allowing prediction. Missing model/data requirements produce an unavailable response, not a substitute result.
 
-- Frontend: React.js, Vite, Tailwind CSS, React Router, Recharts, React Leaflet
-- Backend: Python, Flask, Flask-CORS
-- Geospatial: GeoPandas, Rasterio, Shapely
-- Machine learning: Scikit-learn
-- Future database: PostgreSQL, PostGIS
+## Data and model limitations
 
-## Directory Structure
+- The repository does not include verified processed flood-event records, training observations, or a validated Phase 3 model artifact.
+- Therefore, flood prediction and high/moderate/low risk classifications may be unavailable. No risk category is derived from rainfall alone or from an empty dataset.
+- Monitoring currently uses Open-Meteo current/forecast estimates and modelled river-discharge data. These are not direct gauge readings or official warnings.
+- Historical rainfall from the Open-Meteo archive is reanalysis, not a direct ground-station observation.
+- IMD, NASA GPM IMERG, SRTM, Sentinel-1, ESA WorldCover, and OSM source catalogues are not proof that data have been acquired or verified. See [docs/dataset_sources.md](docs/dataset_sources.md).
+- Disaster Response is informational only. Follow local authorities and official emergency channels.
 
-```text
-flood-detection-system/
-  backend/
-  frontend/
-  data/
-  models/
-  notebooks/
-  tests/
-  docs/
-```
-
-## Local Setup
+## Local development
 
 ### Backend
+
+From the project root in PowerShell:
 
 ```powershell
 cd backend
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
 python app.py
 ```
 
-The backend runs at `http://localhost:5000`.
+The Flask API runs at `http://localhost:5000`.
 
 ### Frontend
 
+In a second PowerShell terminal:
+
 ```powershell
 cd frontend
-npm install
+npm ci
 Copy-Item .env.example .env
 npm run dev
 ```
 
-The Vite frontend runs at `http://localhost:5173`.
+The Vite application runs at `http://localhost:5173`. Set `VITE_API_URL=http://localhost:5000` in `frontend/.env`.
 
-Set `VITE_API_URL=http://localhost:5000` in the frontend environment file.
+## Environment variables
 
-## API Documentation
+Set values in local `.env` files or the hosting provider’s environment settings. Never commit secrets.
 
-| Method | Endpoint | Purpose |
+| Variable | Where | Purpose |
 |---|---|---|
-| GET | `/` | Application information |
-| GET | `/api/health` | Backend health |
-| GET | `/api/project-info` | Objectives, coverage, and stack |
-| GET | `/api/datasets` | Planned catalogue; none is asserted downloaded |
-| GET | `/api/system-status` | Module implementation status |
+| `VITE_API_URL` | Vercel/frontend | Backend base URL; do not include an API path |
+| `FLASK_ENV` | Render/backend | Runtime configuration (`production` in deployment) |
+| `CORS_ALLOWED_ORIGINS` | Render/backend | Comma-separated frontend origins, without paths or trailing slashes |
+| `MONITORING_API_TOKEN` | Render/backend | Server-side authorization for monitoring write operations; never use a `VITE_` variable |
+| `MONITORING_DATABASE_PATH` | Render/backend | Writable SQLite location; ephemeral storage is not durable |
+| `MONITORING_ENABLE_SCHEDULER` | Render/backend | Optional background collection, disabled by default |
+| `MONITORING_COLLECTION_INTERVAL_SECONDS` | Render/backend | Optional collection interval |
+| `MONITORING_MAX_OBSERVATION_AGE_MINUTES` | Render/backend | Current-estimate freshness threshold |
+| `MONITORING_HEAVY_RAINFALL_ALERT_MM_PER_HOUR` | Render/backend | Optional operator-configured advisory threshold |
+| `MONITORING_PRECIPITATION_INCREASE_ALERT_MM` | Render/backend | Optional operator-configured advisory threshold |
+| `EARTHDATA_USERNAME`, `EARTHDATA_PASSWORD` | Local acquisition environment | Optional protected NASA data acquisition credentials |
+| `COPERNICUS_ACCESS_TOKEN` | Local acquisition environment | Optional protected Copernicus data acquisition token |
 
-Phase 5 monitoring routes, operator access, alert semantics, provider provenance, scheduler limitations, and durable-storage requirements are documented in [docs/phase5_monitoring.md](docs/phase5_monitoring.md).
+Monitoring write requests use `X-Monitoring-Token`; the operator enters the server-side token in the Monitoring & Alerts page, where it is stored for the current browser tab only.
 
-## Testing
+## Application API
+
+### Project and dashboard
+
+- `GET /` — application information
+- `GET /api/health` — backend health
+- `GET /api/project-info` — project coverage, objectives, and technology
+- `GET /api/datasets/summary` — inventory readiness summary (not proof of acquisition)
+- `GET /api/dashboard/overview` — verified historical, training, and model status
+- `GET /api/flood/historical` — verified event records; optional `start_date`, `end_date`, `state`, and `district`
+- `GET /api/flood/model-status` — current and future model readiness
+- `GET /api/environmental-data?latitude=<lat>&longitude=<lon>` — Open-Meteo current/forecast context
+- `GET /api/environment/historical` — historical weather query with coordinates and date range
+
+### Prediction
+
+- `POST /api/prediction/current-flood`
+- `POST /api/prediction/future-flood`
+
+Both require the validated feature schema. They return a model-unavailable response when the artifact, verified labels, provenance, checksum, or validation evidence is missing.
+
+### Monitoring & Alerts
+
+- `GET /api/monitoring/locations`
+- `POST /api/monitoring/locations`
+- `DELETE /api/monitoring/locations/<id>`
+- `POST /api/monitoring/locations/<id>/refresh`
+- `POST /api/monitoring/refresh`
+- `GET /api/monitoring/locations/<id>/history`
+- `GET /api/monitoring/status`
+- `GET /api/monitoring/sources`
+- `GET /api/monitoring/alerts`
+- `POST /api/monitoring/alerts/<id>/acknowledge`
+- `GET /api/monitoring/risk-assessments`
+- `POST /api/monitoring/risk-assessment`
+
+Writes and acknowledgements require the configured operator token. Alerts are advisory, not official warnings.
+
+## Tests and build
 
 From the project root:
 
 ```powershell
 pytest -q tests
-```
-
-Frontend build:
-
-```powershell
 cd frontend
+npm ci
 npm run build
 ```
 
-## Dataset Sources
-
-See [docs/dataset_sources.md](docs/dataset_sources.md).
-
-## Phase 2 Data Collection
-
-Phase 2 inventory and collection infrastructure is documented in [docs/phase2_data_collection_report.md](docs/phase2_data_collection_report.md).
-The master inventory is stored in:
-
-- `data/metadata/dataset_inventory.json`
-- `data/metadata/dataset_inventory.csv`
-- `data/metadata/india_coverage.json`
-
-Collection scripts are located in `src/data_collection/`.
-
-Examples:
-
-```powershell
-backend\.venv\Scripts\python.exe src\data_collection\download_manager.py rivers
-backend\.venv\Scripts\python.exe src\data_collection\verify_downloads.py
-```
-
-Protected sources require official accounts and environment variables. Do not place credentials in source files.
-
-For Copernicus downloads:
-
-```text
-COPERNICUS_ACCESS_TOKEN=<officially issued token>
-```
-
-For NASA Earthdata downloads, obtain an Earthdata account and set the official Earthdata credentials only in a local environment or secret manager.
-
-## Phase 4 - Interactive Flood Dashboard
-
-The dashboard adds actual-data overview cards, OpenStreetMap location selection, status-gated prediction forms, historical event filtering and tables, a map for source-attributed event records, and historical rainfall charts from the Open-Meteo archive API.
-
-Backend routes:
-
-- `GET /api/dashboard/overview`
-- `GET /api/flood/historical`
-- `GET /api/flood/locations`
-- `GET /api/flood/model-status`
-- `GET /api/environmental-data?latitude=<lat>&longitude=<lon>`
-- `POST /api/flood/predict`
-
-See [docs/phase4_dashboard.md](docs/phase4_dashboard.md) for event-file and verified model artifact contracts.
-
-Current status: no verified Phase 3 model artifact, metadata, or validation report exists in the repository. No verified processed flood event file or training-observations CSV is present. Prediction endpoints return an unavailable status rather than producing a fallback prediction. Map and historical views show clear empty states until source-attributed records are installed in the documented processed-data schema.
-
-## Phase 5 - Persistent Environmental Monitoring
-
-The dashboard now supports a persistent SQLite monitoring registry, location selection on the India map, manually triggered Open-Meteo collection, current-estimate/forecast history, provider status, stale-data visibility, source-attributed advisory alerts, and alert acknowledgement. Monitoring markers are shown separately from historical flood events. Existing Open-Meteo request caching and the per-process request limit are reused.
-
-The collector currently retrieves Open-Meteo current/forecast model estimates and modelled river-discharge forecasts only. It does not claim direct gauge measurements or live observations from IMD/NASA/Sentinel/SRTM/WorldCover/OSM. No values are imputed. Rainfall alerts are optional operator-configured estimate thresholds, unset by default, and are not official warnings.
-
-The `MONITORING_ENABLE_SCHEDULER` setting defaults to false. SQLite is stored in the ignored `data/monitoring.sqlite3` by default; configure a durable Render disk or managed database before using it in production. Scheduler state uses a SQLite lease but is not a horizontally scaled job queue. Production write actions require the server-side `MONITORING_API_TOKEN`, entered by an operator for the current browser tab; it is never compiled into frontend code.
-
-The Phase 3 model gate remains unchanged. `/api/monitoring/risk-assessment` and `/api/flood/risk-assessment` save an assessment only if the verified model and training-data requirements pass. No qualifying model or verified training dataset is present, so risk assessment remains unavailable.
-
-See [docs/phase5_monitoring.md](docs/phase5_monitoring.md) for all monitoring routes, configuration, source-data labels, alert behavior, and deployment constraints.
-
-Model artifact storage: keep `current_flood_model.joblib`, `future_flood_model.joblib`, their matching `*_model_metadata.json` files, and `data/processed/training_observations.csv` outside Git if file size or licensing requires it. Metadata must include an artifact SHA-256, feature schema, exact workflow label definition, verified label counts, model version, documented evaluation metrics, and spatial/temporal validation evidence. Configure the files through an approved durable deployment storage mechanism before deployment; Render ephemeral filesystem storage is not suitable for durable model files.
-
-## Project Roadmap
-
-- Phase 1: Foundation and requirements
-- Phase 2: Verified public data acquisition and catalogue ingestion
-- Phase 3: Preprocessing and label preparation
-- Phase 4: Interactive dashboard and model-gated geospatial views (implemented; model/data-dependent functionality remains unavailable)
-- Phase 5: Persistent environmental monitoring foundation (implemented; durable production storage and external providers remain unconfigured)
-- Phase 6: Verified spatial/temporal model validation, operational prediction, and production database/deployment hardening
-
 ## Deployment
 
-### Frontend - Vercel
+### Vercel
 
 - Root directory: `frontend`
 - Build command: `npm run build`
 - Output directory: `dist`
-- Set `VITE_API_URL` to the deployed backend URL.
+- Set `VITE_API_URL` to the Render backend base URL, then redeploy.
 
-### Backend - Render
+### Render
 
 - Root directory: `backend`
 - Build command: `pip install -r requirements.txt`
-- Start command: `gunicorn app:app`
-- Set `FLASK_ENV=production`
-- Set `CORS_ALLOWED_ORIGINS` to the deployed frontend origin
+- Start command: `gunicorn --bind 0.0.0.0:$PORT app:app`
+- Set `FLASK_ENV`, `CORS_ALLOWED_ORIGINS`, `MONITORING_API_TOKEN`, and storage settings as appropriate.
 
-Deployment is prepared but not claimed complete until actual hosting and verification.
+Render's ordinary filesystem is ephemeral. Do not rely on it for durable monitoring history or model artifacts; use a persistent disk or managed database/storage strategy. Deployment is not claimed complete based on configuration alone.
 
-## Phase 3 - Environmental Data Integration
+## Project resources
 
-The backend provides real public-environment integration endpoints:
+- [Architecture and data flow](docs/architecture.md)
+- [Requirements](docs/requirements.md)
+- [Dataset sources and verification notes](docs/dataset_sources.md)
+- [Dashboard and model contract](docs/phase4_dashboard.md)
+- [Monitoring, alerts, and persistence](docs/phase5_monitoring.md)
+- [Phase 2 collection report](docs/phase2_data_collection_report.md)
+- [Phase 3 environmental integration](docs/phase3_environmental_data_integration.md)
 
-- `GET /api/environment/current`
-- `GET /api/environment/forecast`
-- `GET /api/environment/historical`
-- `GET /api/environment/river-discharge`
-- `GET /api/training-data/summary`
-- `POST /api/training/prepare`
-- `POST /api/training/current-flood`
-- `POST /api/training/future-flood`
-- `POST /api/prediction/current-flood`
-- `POST /api/prediction/future-flood`
-
-Open-Meteo endpoints are tested through the backend. A real `data/processed/training_observations.csv` file is required before training. No verified labels or trained models are claimed in the repository.
-
-See [docs/phase3_environmental_data_integration.md](docs/phase3_environmental_data_integration.md),
-[docs/current_flood_detection.md](docs/current_flood_detection.md),
-[docs/future_flood_prediction.md](docs/future_flood_prediction.md), and
-[docs/training_and_validation_report.md](docs/training_and_validation_report.md).
-
-## GitHub Readiness
-
-Run:
-
-```powershell
-git init
-git add .
-git commit -m "Initialize Phase 1 flood detection foundation"
-git branch -M main
-git remote add origin <repository-url>
-git push -u origin main
-```
-
-Do not commit environment files, credentials, satellite data, processed data, or model artifacts.
+The `src/data_collection/` scripts and backend preprocessing/training modules are retained because they support future verified data preparation and model integration. Large raw/processed datasets, local SQLite files, trained artifacts, credentials, caches, and build outputs remain excluded from Git.

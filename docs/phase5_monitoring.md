@@ -6,7 +6,7 @@
 - Location creation, soft removal, reactivation at a prior coordinate, and retained history for removed locations.
 - Manual collection from the existing Open-Meteo current/forecast API and river-discharge API.
 - Optional process-local background collection, disabled by default.
-- Data freshness and provider availability status, filtered history endpoints, an advisory Alert Center, and trend visualization.
+- Data freshness and provider availability status, filtered history endpoints, advisory alerts within the Monitoring & Alerts page, and trend visualization.
 - Map markers for monitored locations are visually separate from historical flood-event markers.
 - A model-risk endpoint that delegates to the existing verified Phase 3 model gate; it cannot produce rule-based or fallback predictions.
 
@@ -43,7 +43,7 @@ Write endpoints accept `X-Monitoring-Token: <MONITORING_API_TOKEN>` when a token
 
 Coordinates must fit the documented approximate India bounding box (latitude 6-38, longitude 68-98); this rectangular check is not an administrative-boundary polygon test. Duplicate points are identified after rounding to six decimal places.
 
-Risk-assessment requests require `location_id` and the complete Phase 3 feature schema. Submitted coordinates must match the selected monitoring location. The existing model readiness checks require a verified artifact, metadata/checksum, correct feature schema, verified binary labels, and documented spatial/temporal validation metrics. If any condition is missing, the endpoint responds `MODEL_UNAVAILABLE` with the missing requirements and creates no risk record. Current repository state has no verified model or training labels, so prediction remains unavailable.
+Risk-assessment requests require `location_id` and the complete Phase 3 feature schema. Submitted coordinates must match the selected monitoring location. The existing model readiness checks require a verified artifact, metadata/checksum, correct feature schema, verified binary labels, and documented spatial/temporal validation metrics. If any condition is missing, the endpoint responds `MODEL_UNAVAILABLE` with the missing requirements and creates no risk record. Current repository state has no verified model or training labels, so prediction remains unavailable. The duplicate `/api/flood/risk-assessment` alias has been removed; use `/api/monitoring/risk-assessment`.
 
 ## Alerts
 
@@ -56,7 +56,7 @@ Both settings are unset by default. Such alerts are operator-configured signals 
 
 ## Persistence, scheduler, and deployment
 
-The default SQLite file is `data/monitoring.sqlite3` and is ignored by Git. Set `MONITORING_DATABASE_PATH` to an appropriate writable path. SQLite is suitable for local development and a single backend instance with durable storage. Render's ordinary filesystem is ephemeral: configure a persistent disk before enabling production monitoring, or migrate to a managed PostgreSQL/PostGIS backend before horizontal scaling. No database or Render deployment is claimed as configured or verified.
+The default SQLite file is `data/monitoring.sqlite3` and is ignored by Git. Set `MONITORING_DATABASE_PATH` to an appropriate writable path. SQLite is suitable for local development and a single backend instance with durable storage. Render's ordinary filesystem is ephemeral: configure a persistent disk before enabling production monitoring, or migrate to a managed PostgreSQL/PostGIS backend before horizontal scaling. The previously observed Render configuration used `/tmp/monitoring.sqlite3`; data at that path is ephemeral and may be lost on restart or redeploy.
 
 Set `MONITORING_ENABLE_SCHEDULER=true` to start the opt-in background collector; it remains disabled by default. `MONITORING_COLLECTION_INTERVAL_SECONDS` has a 60-second minimum and defaults to 900 seconds. A SQLite lease avoids concurrent scheduled runs across workers sharing the same file, but SQLite cannot coordinate independent instances without shared durable storage. The existing Open-Meteo client also enforces a 60-outbound-request-per-minute per-process limit; request volume grows with the monitored-location count. For production scale, use a dedicated scheduler/queue and shared database rather than enabling a thread in multiple autoscaled instances.
 

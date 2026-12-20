@@ -1,32 +1,45 @@
-# Phase 4 Dashboard and API
+# Seven-page Dashboard and Model/API Contract
 
-## What is available
+## Navigation
 
-- Dashboard cards are derived from local observation and historical-event files.
-- OpenStreetMap provides an interactive basemap and a coordinate picker.
-- Historical map markers and tables only read `data/processed/flood_events.csv`.
-- Environmental time-series values are requested from the Open-Meteo archive API for the submitted coordinate and period.
-- Current weather values are explicitly described as Open-Meteo model estimates, not direct station observations.
-- Risk visualizations and predictions remain disabled until a validated artifact and its evidence are available.
+The frontend exposes exactly these routes:
 
-## API routes
+| Page | Route |
+|---|---|
+| Dashboard | `/` |
+| Flood Risk Map | `/map` |
+| Flood Prediction | `/predict` |
+| Monitoring & Alerts | `/monitoring` |
+| Disaster Response | `/response` |
+| Analytics | `/analytics` |
+| Historical & Reports | `/historical` |
 
-| Method | Route | Response source |
+Historical and monitoring points remain distinct from model risk classes. Risk colors are used only for records with an explicit supported tier from a validated model assessment. No boundary layer or risk surface is invented when verified data are absent.
+
+## Frontend API use
+
+| Method | Route | Page use |
 |---|---|---|
-| GET | `/api/dashboard/overview` | Local training/event/inventory files and model readiness |
-| GET | `/api/flood/historical` | `data/processed/flood_events.csv`; supports `start_date`, `end_date`, `state` |
-| GET | `/api/flood/locations` | Source-attributed coordinates from the historical event file |
-| GET | `/api/flood/model-status` | Model artifacts, training schema, provenance, checksum, and validation metadata |
-| GET | `/api/environmental-data?latitude=&longitude=` | Open-Meteo forecast/current API |
-| POST | `/api/flood/predict` | Verified current-flood model only |
-| POST | `/api/prediction/current-flood` | Verified current-flood model only |
-| POST | `/api/prediction/future-flood` | Verified next-24-hour model only |
+| GET | `/api/health` | Backend health verification |
+| GET | `/api/project-info` | Project information API |
+| GET | `/api/datasets/summary` | Analytics readiness summary |
+| GET | `/api/dashboard/overview` | Dashboard summary and model readiness |
+| GET | `/api/flood/historical` | Map, analytics, historical records; supports date, state, and district filters |
+| GET | `/api/flood/model-status` | Prediction and analytics model gating |
+| GET | `/api/environmental-data?latitude=&longitude=` | Prediction environmental context |
+| GET | `/api/environment/historical` | Historical rainfall report |
+| POST | `/api/prediction/current-flood` | Validated current-flood inference only |
+| POST | `/api/prediction/future-flood` | Validated next-24-hour inference only |
+| GET/POST/DELETE | `/api/monitoring/locations` | Monitoring registry |
+| GET | `/api/monitoring/locations/<id>/history` | Monitoring and analytics trends |
+| GET | `/api/monitoring/status` | Dashboard and monitoring status |
+| GET | `/api/monitoring/sources` | Monitoring source status |
+| GET | `/api/monitoring/alerts` | Dashboard and Monitoring & Alerts |
+| POST | `/api/monitoring/alerts/<id>/acknowledge` | Alert acknowledgement |
+| GET | `/api/monitoring/risk-assessments` | Map, response, analytics, and historical reports |
+| POST | `/api/monitoring/risk-assessment` | Optional model-gated stored assessment |
 
-Prediction request feature keys must match the Phase 3 model schema exactly: `latitude`, `longitude`, rainfall values and windows, forecast rainfall, elevation, slope, river distance, river discharge, and land-cover class. Empty or invalid values are rejected. There are no defaults for environmental values.
-
-## Historical event file schema
-
-`data/processed/flood_events.csv` must contain `latitude`, `longitude`, `event_date`, and `label_source`. Optional columns are `event_id`, `state`, and `observation_date`. Records without valid coordinates or mandatory provenance are excluded. This does not imply that missing records represent non-flood observations.
+Monitoring writes and acknowledgements require `X-Monitoring-Token`. The frontend stores an operator-entered token in the current tab's session storage; it is not embedded in the build.
 
 ## Model enablement contract
 
@@ -43,8 +56,10 @@ For each workflow, provide a model artifact (`<workflow>_model.joblib`) and `<wo
 
 The training observations CSV must contain all model features, `observation_timestamp`, `flood_label`, `label_source`, and `label_observation_timestamp`. Both classes and non-empty provenance are required. The model is not loaded for prediction while any check fails.
 
-Model artifact and processed data files are intentionally excluded from Git. Use a protected, durable deployment storage mechanism and provide checksummed metadata in the same deployment release. Do not rely on ephemeral Render local storage.
+## Historical event schema
 
-## Current observed project state
+`data/processed/flood_events.csv` must contain `latitude`, `longitude`, `event_date`, and `label_source`. Optional columns are `event_id`, `state`, `district`, and `observation_date`. Records without valid coordinates or mandatory provenance are excluded. This does not imply that missing records represent non-flood observations.
 
-No processed training observations, verified historical flood event records, trained model artifacts, or model validation metadata are present. Therefore counts are zero, history and risk map overlays have empty states, and prediction endpoints return `MODEL_UNAVAILABLE`.
+## Current repository limitations
+
+No processed training observations, verified historical flood event records, trained model artifacts, or model validation metadata are present. Therefore map and history views show empty states, prediction remains unavailable, and Analytics reports missing evidence rather than fabricated values. Monitoring estimates are labelled by source and data kind; they are not direct gauge observations or official warnings.

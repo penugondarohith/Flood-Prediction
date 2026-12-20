@@ -49,6 +49,7 @@ def _read_events():
             "event_date": as_text(row["event_date"]),
             "event_id": as_text(row.get("event_id", "")),
             "state": as_text(row.get("state", "")),
+            "district": as_text(row.get("district", "")),
             "label_source": as_text(row["label_source"]),
             "observation_date": as_text(row.get("observation_date", "")),
         })
@@ -255,7 +256,7 @@ def get_dashboard_overview():
     }
 
 
-def get_historical_events(start_date=None, end_date=None, state=None):
+def get_historical_events(start_date=None, end_date=None, state=None, district=None):
     events = _read_events()
     if start_date:
         events = [event for event in events if event["event_date"] >= start_date]
@@ -263,4 +264,6 @@ def get_historical_events(start_date=None, end_date=None, state=None):
         events = [event for event in events if event["event_date"] <= end_date]
     if state:
         events = [event for event in events if event.get("state", "").casefold() == state.casefold()]
+    if district:
+        events = [event for event in events if event.get("district", "").casefold() == district.casefold()]
     return events

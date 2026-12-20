@@ -19,7 +19,6 @@ except ImportError:
     from services.preprocessing.coordinate_validation import validate_coordinates
 
 monitoring_blueprint = Blueprint("monitoring", __name__, url_prefix="/api/monitoring")
-flood_risk_blueprint = Blueprint("monitoring_flood_risk", __name__, url_prefix="/api/flood")
 
 INDIA_BOUNDS = {"latitude": (6.0, 38.0), "longitude": (68.0, 98.0)}
 
@@ -371,9 +370,4 @@ def _risk_assessment_response():
 
 @monitoring_blueprint.post("/risk-assessment")
 def monitoring_risk_assessment():
-    return _risk_assessment_response()
-
-
-@flood_risk_blueprint.post("/risk-assessment")
-def flood_risk_assessment():
     return _risk_assessment_response()

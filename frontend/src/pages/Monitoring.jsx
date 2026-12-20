@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CircleMarker, MapContainer, TileLayer, useMapEvents } from "react-leaflet";
-import { Link } from "react-router-dom";
 import { api } from "../services/api";
 
 function CoordinatePicker({ onPick }) {
@@ -19,7 +18,10 @@ export default function Monitoring() {
   const [sources, setSources] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [history, setHistory] = useState([]);
+  const [alerts, setAlerts] = useState([]);
   const [variable, setVariable] = useState("");
+  const [alertStatus, setAlertStatus] = useState("active");
+  const [alertState, setAlertState] = useState("");
   const [locationName, setLocationName] = useState("");
   const [stateName, setStateName] = useState("");
   const [district, setDistrict] = useState("");
@@ -28,8 +30,11 @@ export default function Monitoring() {
   const [operatorToken, setOperatorToken] = useState(sessionStorage.getItem("monitoringOperatorToken") || "");
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [alertsLoading, setAlertsLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [busyAlertId, setBusyAlertId] = useState(null);
   const [error, setError] = useState("");
+  const [alertsError, setAlertsError] = useState("");
   const [notice, setNotice] = useState("");
 
   async function loadSnapshot() {
@@ -77,6 +82,25 @@ export default function Monitoring() {
     const timer = window.setInterval(() => loadHistory(selectedId), 60000);
     return () => window.clearInterval(timer);
   }, [selectedId]);
+  useEffect(() => {
+    let active = true;
+    setAlertsLoading(true);
+    setAlertsError("");
+    api.monitoringAlerts({
+      status: alertStatus,
+      ...(alertState ? { state: alertState } : {}),
+    })
+      .then((result) => {
+        if (active) setAlerts(result.alerts || []);
+      })
+      .catch((requestError) => {
+        if (active) setAlertsError(requestError.message);
+      })
+      .finally(() => {
+        if (active) setAlertsLoading(false);
+      });
+    return () => { active = false; };
+  }, [alertStatus, alertState]);
 
   const variables = useMemo(
     () => [...new Set(history.map((record) => record.variable_name))].sort(),
@@ -179,11 +203,30 @@ export default function Monitoring() {
     }
   }
 
+  async function acknowledgeAlert(alertId) {
+    setBusyAlertId(alertId);
+    setError("");
+    setNotice("");
+    try {
+      await api.acknowledgeMonitoringAlert(alertId);
+      setNotice("Alert acknowledged.");
+      const result = await api.monitoringAlerts({
+        status: alertStatus,
+        ...(alertState ? { state: alertState } : {}),
+      });
+      setAlerts(result.alerts || []);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusyAlertId(null);
+    }
+  }
+
   return (
     <div>
       <header className="mb-6">
-        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">Phase 5 · Persistent environmental monitoring</p>
-        <h1 className="mt-1 text-3xl font-bold text-navy">Monitoring Locations</h1>
+        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">Environmental monitoring and advisory signals</p>
+        <h1 className="mt-1 text-3xl font-bold text-navy">Monitoring &amp; Alerts</h1>
         <p className="mt-2 text-sm text-slate-600">
           Persisted local monitoring locations, provider estimates, forecasts, retrieval history, and freshness status.
           No unverified flood-risk classification is generated.
@@ -308,9 +351,53 @@ export default function Monitoring() {
       </section>
 
       <section className="mt-5 rounded-lg bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-navy">Monitoring alerts</h2>
+            <p className="mt-1 text-sm text-slate-600">Provider and freshness signals are advisory; they are not official warnings or model-generated flood-risk classifications.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className="text-sm">Status
+              <select value={alertStatus} onChange={(event) => setAlertStatus(event.target.value)} className="ml-2 rounded border px-3 py-2">
+                <option value="active">Active</option>
+                <option value="acknowledged">Acknowledged</option>
+              </select>
+            </label>
+            <label className="text-sm">State
+              <input value={alertState} onChange={(event) => setAlertState(event.target.value)} placeholder="All states" className="ml-2 rounded border px-3 py-2" />
+            </label>
+          </div>
+        </div>
+        {alertsError && <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">{alertsError}</p>}
+        {alertsLoading && <p className="mt-3 text-sm text-slate-500">Loading monitoring alerts…</p>}
+        {!alertsLoading && !alertsError && !alerts.length && <p className="mt-3 rounded bg-slate-50 p-4 text-sm text-slate-600">No {alertStatus} monitoring alerts match these filters.</p>}
+        <div className="mt-3 space-y-3">
+          {alerts.map((alert) => (
+            <article key={alert.id} className="rounded border border-slate-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{alert.severity} · {alert.alert_category.replaceAll("_", " ")}</p>
+                  <h3 className="mt-1 font-semibold text-navy">{alert.location_name || "System-wide provider"}</h3>
+                  <p className="mt-2 text-sm text-slate-700">{alert.explanation}</p>
+                </div>
+                {alert.status === "active" && (
+                  <button type="button" disabled={busyAlertId === alert.id} onClick={() => acknowledgeAlert(alert.id)} className="rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">
+                    {busyAlertId === alert.id ? "Saving…" : "Acknowledge"}
+                  </button>
+                )}
+              </div>
+              <p className="mt-3 text-xs text-slate-500">
+                {alert.created_at} · {alert.state || "State unavailable"} · {alert.source_id || "Local availability check"}
+                {alert.trigger_value != null && ` · ${alert.trigger_measurement}: ${alert.trigger_value} ${alert.unit || ""}`}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-5 rounded-lg bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold text-navy">Configured data sources</h2>
-          <Link to="/alerts" className="text-sm text-aqua underline">Open alert center</Link>
         </div>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[640px] text-left text-sm">

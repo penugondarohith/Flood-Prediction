@@ -10,6 +10,9 @@ async function request(path, options = {}) {
   if (!response.ok) {
     throw new Error(payload.message || payload.error || `API request failed with status ${response.status}`);
   }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("The backend returned an invalid JSON response.");
+  }
 
   return payload;
 }
@@ -28,24 +31,9 @@ function monitoringRequest(path, options = {}) {
 }
 
 export const api = {
-  health: () => request("/api/health"),
-  projectInfo: () => request("/api/project-info"),
-  datasets: () => request("/api/datasets"),
-  datasetStatus: () => request("/api/datasets/status"),
   datasetSummary: () => request("/api/datasets/summary"),
-  datasetDetail: (datasetId) => request(`/api/datasets/${encodeURIComponent(datasetId)}`),
-  environmentCurrent: (latitude, longitude) =>
-    request(`/api/environment/current?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`),
-  environmentForecast: (latitude, longitude) =>
-    request(`/api/environment/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`),
   environmentHistorical: (latitude, longitude, startDate, endDate) =>
-    request(`/api/environment/historical?latitude=${latitude}&longitude=${longitude}&start_date=${startDate}&end_date=${endDate}`),
-  riverDischarge: (latitude, longitude) =>
-    request(`/api/environment/river-discharge?latitude=${latitude}&longitude=${longitude}`),
-  trainingSummary: () => request("/api/training-data/summary"),
-  prepareTraining: () => request("/api/training/prepare", { method: "POST" }),
-  trainCurrent: () => request("/api/training/current-flood", { method: "POST" }),
-  trainFuture: () => request("/api/training/future-flood", { method: "POST" }),
+    request(`/api/environment/historical?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`),
   predictCurrent: (payload) => request("/api/prediction/current-flood", {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -61,14 +49,11 @@ export const api = {
     const query = new URLSearchParams(filters).toString();
     return request(`/api/flood/historical${query ? `?${query}` : ""}`);
   },
-  floodLocations: (filters = {}) => {
-    const query = new URLSearchParams(filters).toString();
-    return request(`/api/flood/locations${query ? `?${query}` : ""}`);
-  },
   floodModelStatus: () => request("/api/flood/model-status"),
   environmentalData: (latitude, longitude) =>
     request(`/api/environmental-data?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`),
-  systemStatus: () => request("/api/system-status"),
+  monitoringRiskAssessments: (locationId) =>
+    monitoringRequest(`/api/monitoring/risk-assessments${locationId ? `?location_id=${encodeURIComponent(locationId)}` : ""}`),
   monitoringLocations: () => monitoringRequest("/api/monitoring/locations"),
   addMonitoringLocation: (payload) => monitoringRequest("/api/monitoring/locations", {
     method: "POST",

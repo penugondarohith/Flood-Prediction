@@ -1,18 +1,10 @@
 from flask import Blueprint, jsonify, request
 
 try:
-    from ..services.data_collection.open_meteo_collector import (
-        collect_current_forecast,
-        collect_historical_weather,
-        collect_river_discharge,
-    )
+    from ..services.data_collection.open_meteo_collector import collect_historical_weather
     from ..services.preprocessing.coordinate_validation import validate_coordinates
 except ImportError:
-    from services.data_collection.open_meteo_collector import (
-        collect_current_forecast,
-        collect_historical_weather,
-        collect_river_discharge,
-    )
+    from services.data_collection.open_meteo_collector import collect_historical_weather
     from services.preprocessing.coordinate_validation import validate_coordinates
 
 environment_blueprint = Blueprint("environment", __name__, url_prefix="/api/environment")
@@ -44,48 +36,13 @@ def coordinate_from_query_or_json():
     return latitude, longitude, None
 
 
-@environment_blueprint.get("/current")
-def current_environment():
-    latitude, longitude, error = coordinate_from_query_or_json()
-    if error:
-        return jsonify({"error": error[0], "status": error[1]}), error[1]
-    result = collect_current_forecast(latitude, longitude)
-    if not result["ok"]:
-        return source_error(result)
-    return jsonify({
-        "status": "AVAILABLE",
-        "measurements": "Open-Meteo model estimate; not a direct ground-station observation",
-        "coordinate": {"latitude": latitude, "longitude": longitude},
-        "data": result["data"],
-        "source": result["source"],
-    })
-
-
-@environment_blueprint.get("/forecast")
-def forecast_environment():
-    latitude, longitude, error = coordinate_from_query_or_json()
-    if error:
-        return jsonify({"error": error[0], "status": error[1]}), error[1]
-    result = collect_current_forecast(latitude, longitude)
-    if not result["ok"]:
-        return source_error(result)
-    return jsonify({
-        "status": "AVAILABLE",
-        "measurements": "forecast",
-        "coordinate": {"latitude": latitude, "longitude": longitude},
-        "data": result["data"],
-        "source": result["source"],
-    })
-
-
 @environment_blueprint.get("/historical")
 def historical_environment():
     latitude, longitude, error = coordinate_from_query_or_json()
     if error:
         return jsonify({"error": error[0], "status": error[1]}), error[1]
-    payload = request.args
-    start_date = payload.get("start_date")
-    end_date = payload.get("end_date")
+    start_date = request.args.get("start_date")
+    end_date = request.args.get("end_date")
     if not start_date or not end_date:
         return jsonify({"error": "start_date and end_date are required (YYYY-MM-DD)", "status": 400}), 400
     try:
@@ -97,25 +54,6 @@ def historical_environment():
     return jsonify({
         "status": "AVAILABLE",
         "measurements": "historical_weather_api",
-        "coordinate": {"latitude": latitude, "longitude": longitude},
-        "data": result["data"],
-        "source": result["source"],
-    })
-
-
-@environment_blueprint.get("/river-discharge")
-def river_discharge():
-    latitude, longitude, error = coordinate_from_query_or_json()
-    if error:
-        return jsonify({"error": error[0], "status": error[1]}), error[1]
-    start_date = request.args.get("start_date")
-    end_date = request.args.get("end_date")
-    result = collect_river_discharge(latitude, longitude, start_date, end_date)
-    if not result["ok"]:
-        return source_error(result)
-    return jsonify({
-        "status": "AVAILABLE",
-        "measurements": "river_discharge",
         "coordinate": {"latitude": latitude, "longitude": longitude},
         "data": result["data"],
         "source": result["source"],

@@ -77,10 +77,6 @@ def test_monitoring_status_and_history_validate_empty_database(client):
     assert status.status_code == 200
     assert status.get_json()["status"]["active_locations"] == 0
     assert status.get_json()["scheduler"]["enabled"] is False
-    phase_status = client.get("/api/system-status").get_json()
-    assert phase_status["phase"] == 5
-    assert phase_status["modules"]["persistentEnvironmentalMonitoring"] == "implemented"
-
     location_id = _create_location(client).get_json()["location"]["id"]
     invalid_history = client.get(f"/api/monitoring/locations/{location_id}/history?start=not-a-date")
     assert invalid_history.status_code == 400
@@ -227,10 +223,10 @@ def test_refresh_provider_failure_is_reported_and_alerted(client, monkeypatch):
 
 
 def test_risk_endpoint_requires_valid_model_before_accepting_prediction(client):
-    for path in ("/api/monitoring/risk-assessment", "/api/flood/risk-assessment"):
-        response = client.post(path, json={"location_id": 1})
-        assert response.status_code == 409
-        assert response.get_json()["status"] == "MODEL_UNAVAILABLE"
+    response = client.post("/api/monitoring/risk-assessment", json={"location_id": 1})
+    assert response.status_code == 409
+    assert response.get_json()["status"] == "MODEL_UNAVAILABLE"
+    assert client.post("/api/flood/risk-assessment", json={"location_id": 1}).status_code == 404
 
 
 def test_configured_rainfall_estimate_alert_is_labelled_advisory(app, client, monkeypatch):

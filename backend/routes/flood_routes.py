@@ -1,4 +1,3 @@
-import logging
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
@@ -7,17 +6,14 @@ try:
         get_dashboard_overview,
         get_historical_events,
         get_model_status,
-        REQUIRED_FEATURES,
     )
 except ImportError:
     from services.dashboard_data import (
         get_dashboard_overview,
         get_historical_events,
         get_model_status,
-        REQUIRED_FEATURES,
     )
 
-logger = logging.getLogger(__name__)
 flood_blueprint = Blueprint("flood", __name__, url_prefix="/api")
 
 
@@ -39,6 +35,7 @@ def historical_floods():
         request.args.get("start_date"),
         request.args.get("end_date"),
         request.args.get("state"),
+        request.args.get("district"),
     )
     return jsonify({
         "available": bool(events),
@@ -46,21 +43,6 @@ def historical_floods():
         "events": events,
         "source_file": "data/processed/flood_events.csv",
         "note": None if events else "No verified historical flood records match this query.",
-    })
-
-
-@flood_blueprint.get("/flood/locations")
-def flood_locations():
-    events = get_historical_events(
-        request.args.get("start_date"),
-        request.args.get("end_date"),
-        request.args.get("state"),
-    )
-    return jsonify({
-        "available": bool(events),
-        "locations": events,
-        "count": len(events),
-        "note": None if events else "No verified event locations are available.",
     })
 
 
@@ -99,17 +81,3 @@ def environmental_data():
         "source": result["source"],
         "data": result["data"],
     })
-
-
-@flood_blueprint.post("/flood/predict")
-def predict_flood():
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify({"error": "A JSON request body is required.", "status": 400}), 400
-
-    missing = sorted(REQUIRED_FEATURES - set(payload))
-    if missing:
-        return jsonify({"error": "Required prediction features are missing.", "missing_features": missing, "status": 400}), 400
-
-    from .prediction_routes import _predict
-    return _predict("current_flood")
