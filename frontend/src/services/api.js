@@ -48,6 +48,7 @@ export const api = {
     const query = new URLSearchParams(filters).toString();
     return request(`/api/flood-risk/historical${query ? `?${query}` : ""}`);
   },
+  floodRiskHistoricalCoordinates: () => request("/api/flood-risk/historical/coordinates"),
   datasetSummary: () => request("/api/datasets/summary"),
   environmentHistorical: (latitude, longitude, startDate, endDate) =>
     request(`/api/environment/historical?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`),

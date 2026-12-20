@@ -16,6 +16,15 @@ class BaseConfig:
         "MONITORING_DATABASE_PATH",
         str(Path(__file__).resolve().parents[2] / "data" / "monitoring.sqlite3"),
     )
+    HISTORICAL_FLOOD_GEOJSON_PATH: str = os.getenv(
+        "HISTORICAL_FLOOD_GEOJSON_PATH",
+        str(
+            Path(__file__).resolve().parents[2]
+            / "data"
+            / "processed"
+            / "historical_flood_coordinates.geojson"
+        ),
+    )
     MONITORING_ENABLE_SCHEDULER: bool = os.getenv(
         "MONITORING_ENABLE_SCHEDULER", "false"
     ).strip().lower() == "true"

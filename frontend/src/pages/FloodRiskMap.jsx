@@ -56,6 +56,40 @@ function categoryLabel(category) {
   }[category];
 }
 
+function floodPixelPoint(feature, coordinates) {
+  return L.circleMarker(coordinates, {
+    radius: 3,
+    color: RISK_COLORS.historical,
+    fillColor: RISK_COLORS.historical,
+    fillOpacity: 0.75,
+    weight: 1,
+  });
+}
+
+function floodPixelPopup(feature, layer) {
+  const properties = feature.properties || {};
+  const popup = document.createElement("div");
+  [
+    ["Observed flood extent pixel", ""],
+    ["Event ID", properties.event_id],
+    ["Event date", properties.event_date],
+    ["Event end date", properties.event_end_date],
+    ["Flood duration", properties.duration_days == null ? "Unavailable" : `${properties.duration_days} days`],
+    ["Clear views", properties.clear_views_days == null ? "Unavailable" : `${properties.clear_views_days} days`],
+    ["Clear-view percentage", properties.clear_percentage == null ? "Unavailable" : `${properties.clear_percentage}%`],
+    ["Permanent water excluded", properties.jrc_perm_water === 0 ? "Yes" : "No"],
+    ["Source", properties.source_dataset],
+    ["License", properties.source_license],
+  ].forEach(([label, value]) => {
+    const line = document.createElement("div");
+    const strong = document.createElement("strong");
+    strong.textContent = label;
+    line.append(strong, document.createTextNode(value ? `: ${value}` : ""));
+    popup.append(line);
+  });
+  layer.bindPopup(popup);
+}
+
 export default function FloodRiskMap() {
   const [states, setStates] = useState([]);
   const [districts, setDistricts] = useState([]);
@@ -67,6 +101,8 @@ export default function FloodRiskMap() {
   const [longitude, setLongitude] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [mapData, setMapData] = useState(null);
+  const [historicalCoordinateData, setHistoricalCoordinateData] = useState(null);
+  const [loadingHistoricalCoordinates, setLoadingHistoricalCoordinates] = useState(true);
   const [loadingStates, setLoadingStates] = useState(true);
   const [loadingDistricts, setLoadingDistricts] = useState(false);
   const [loadingMap, setLoadingMap] = useState(false);
@@ -93,6 +129,28 @@ export default function FloodRiskMap() {
       })
       .finally(() => {
         if (active) setLoadingStates(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.floodRiskHistoricalCoordinates()
+      .then((result) => {
+        if (active) setHistoricalCoordinateData(result);
+      })
+      .catch((requestError) => {
+        if (active) {
+          setHistoricalCoordinateData({
+            status: "UNAVAILABLE",
+            count: 0,
+            features: [],
+            message: requestError.message,
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingHistoricalCoordinates(false);
       });
     return () => { active = false; };
   }, []);
@@ -275,19 +333,38 @@ export default function FloodRiskMap() {
     high: mapData?.summary?.high || 0,
     moderate: mapData?.summary?.moderate || 0,
     low: mapData?.summary?.low || 0,
-    historical: mapData?.summary?.historical || 0,
+    historical: historicalCoordinateData?.count || 0,
     unknown: mapData?.summary?.unknown || (mapData ? 0 : states.length),
   };
+  const visibleFloodPixelFeatures = visibleLayers.historical
+    ? (historicalCoordinateData?.features || [])
+    : [];
 
   return (
     <div>
       <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">Dynamic India flood-risk geography</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-aqua">India-wide historical flood extent</p>
         <h1 className="mt-1 text-3xl font-bold text-navy">Flood Risk Map</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Administrative boundaries and location search use external sources. Model risk values are displayed only for validated assessments; otherwise locations remain unknown.
+          Blue markers show observed flood pixels from the Global Flood Database (2000–2018). They are historical observations, not current model predictions.
         </p>
       </header>
+
+      <section className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" aria-live="polite">
+        <h2 className="font-semibold">Observed Flood-Related Locations</h2>
+        <p className="mt-1">
+          Pixel coordinates are taken from mapped flood extent and exclude permanent water. Current model assessments remain a separate map layer.
+        </p>
+        <p className="mt-2">
+          {loadingHistoricalCoordinates
+            ? "Loading verified historical flood pixels…"
+            : historicalCoordinateData?.status === "AVAILABLE"
+              ? historicalCoordinateData.truncated
+                ? `Showing ${Number(historicalCoordinateData.count).toLocaleString()} of ${Number(historicalCoordinateData.total_count).toLocaleString()} verified pixel locations for map performance. Full-resolution files retain all extracted pixels.`
+                : `${Number(historicalCoordinateData.count).toLocaleString()} verified historical flood-pixel locations loaded.`
+              : historicalCoordinateData?.message || "No verified historical flood pixels are available; no historical markers are shown."}
+        </p>
+      </section>
 
       <form onSubmit={applySearch} className="mt-5 rounded-lg bg-white p-4 shadow-sm">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
@@ -343,7 +420,7 @@ export default function FloodRiskMap() {
           ["high", "HIGH RISK"],
           ["moderate", "MODERATE RISK"],
           ["low", "LOW RISK"],
-          ["historical", "HISTORICAL EVENT"],
+          ["historical", "OBSERVED FLOOD PIXELS"],
           ["unknown", "UNKNOWN"],
         ].map(([category, label]) => (
           <button
@@ -353,7 +430,9 @@ export default function FloodRiskMap() {
             onClick={() => setVisibleLayers((current) => ({ ...current, [category]: !current[category] }))}
             className={`rounded border px-3 py-2 text-xs font-semibold ${visibleLayers[category] ? "opacity-100" : "opacity-40"}`}
             style={{ borderColor: RISK_COLORS[category], color: RISK_COLORS[category] }}
-            title={`${selectedLayerCounts[category]} ${label.toLowerCase()} ${selectedLayerCounts[category] === 1 ? "area" : "areas"} available in the current map data`}
+            title={category === "historical"
+              ? `${selectedLayerCounts.historical} verified observed flood-pixel markers`
+              : `${selectedLayerCounts[category]} ${label.toLowerCase()} ${selectedLayerCounts[category] === 1 ? "area" : "areas"} available in the current map data`}
           >
             <span className="mr-2 inline-block h-3 w-3 rounded-full" style={{ backgroundColor: RISK_COLORS[category] }} />
             {label} ({selectedLayerCounts[category]})
@@ -364,9 +443,9 @@ export default function FloodRiskMap() {
       {error && <p role="alert" className="mt-4 rounded border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
       {loadingStates && <p className="mt-4 text-sm text-slate-600">Loading authoritative state boundaries…</p>}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mt-4">
         <div className="h-[560px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <MapContainer center={[22.5937, 78.9629]} zoom={5} scrollWheelZoom className="h-full w-full">
+          <MapContainer center={[22.5937, 78.9629]} zoom={5} scrollWheelZoom preferCanvas className="h-full w-full">
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -448,6 +527,14 @@ export default function FloodRiskMap() {
                 </Popup>
               </CircleMarker>
             ))}
+            {visibleFloodPixelFeatures.length > 0 && (
+              <GeoJSON
+                key={`gfd-pixels-${visibleFloodPixelFeatures.length}`}
+                data={{ type: "FeatureCollection", features: visibleFloodPixelFeatures }}
+                pointToLayer={floodPixelPoint}
+                onEachFeature={floodPixelPopup}
+              />
+            )}
             {mapData?.selected?.latitude != null && mapData?.selected?.longitude != null && (
               <CircleMarker
                 center={[mapData.selected.latitude, mapData.selected.longitude]}
@@ -481,7 +568,7 @@ export default function FloodRiskMap() {
           </MapContainer>
         </div>
 
-        <aside className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
+        <aside className="mt-4 space-y-3 rounded-lg bg-white p-4 shadow-sm">
           <h2 className="font-semibold text-navy">Categorized locations</h2>
           {orderedLocations.length === 0 && (
             <p className="rounded bg-slate-50 p-3 text-sm text-slate-600">

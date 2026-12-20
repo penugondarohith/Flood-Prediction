@@ -5,11 +5,13 @@ from flask import Blueprint, current_app, jsonify, request
 
 try:
     from ..services.dashboard_data import get_historical_events, get_model_status
+    from ..services.gfd_data import load_historical_flood_coordinates, select_map_features
     from ..services.geospatial_locations import districts, geocode, get_feature, states
     from ..services.monitoring_store import MonitoringStore
     from ..services.monitoring_store import MonitoringStore
 except ImportError:
     from services.dashboard_data import get_historical_events, get_model_status
+    from services.gfd_data import load_historical_flood_coordinates, select_map_features
     from services.geospatial_locations import districts, geocode, get_feature, states
     from services.monitoring_store import MonitoringStore
     from services.monitoring_store import MonitoringStore
@@ -285,5 +287,36 @@ def flood_risk_historical():
         ],
         "count": len(events),
         "data_source": "data/processed/flood_events.csv",
+        "timestamp": utc_timestamp(),
+    })
+
+
+@flood_risk_blueprint.get("/historical/coordinates")
+def flood_risk_historical_coordinates():
+    feature_collection = load_historical_flood_coordinates(
+        current_app.config["HISTORICAL_FLOOD_GEOJSON_PATH"]
+    )
+    all_features = feature_collection["features"]
+    features = select_map_features(all_features)
+    return jsonify({
+        **feature_collection,
+        "features": features,
+        "status": "AVAILABLE" if features else "NO_DATA",
+        "count": len(features),
+        "total_count": len(all_features),
+        "truncated": len(features) < len(all_features),
+        "map_limit": 6000,
+        "data_source": "Global Flood Database v1 / GLOBAL_FLOOD_DB/MODIS_EVENTS/V1",
+        "source_url": "https://developers.google.com/earth-engine/datasets/catalog/GLOBAL_FLOOD_DB_MODIS_EVENTS_V1",
+        "license": "CC BY-NC 4.0",
+        "message": (
+            None if features else
+            "Verified flood-pixel coordinates are not installed. No historical markers are shown."
+        ),
+        "limitations": [
+            "The Global Flood Database contains mapped events from 2000 through 2018.",
+            "Markers are source pixel centers where flooded=1 and permanent water=0; they are not current predictions.",
+            "The map returns an event-balanced subset of up to 6000 actual pixel centers for rendering; the generated CSV and GeoJSON retain all extracted pixels.",
+        ],
         "timestamp": utc_timestamp(),
     })

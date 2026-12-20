@@ -22,13 +22,15 @@ The `/map` page loads Indian state and district boundaries dynamically from the 
 
 District-level model risk is not inferred from a single observation. It is displayed only when the verified current-flood model is available and at least three monitored locations have saved high/moderate/low assessments covering at least 60% of the matched locations. Missing model data, environmental data, or coverage is shown as Unknown/Insufficient Data. Historical events remain separate blue markers and do not imply current flood risk.
 
+Historical pixel markers use source pixel centers from the Global Flood Database (2000-2018), filtered to `flooded == 1` and `jrc_perm_water == 0`. The map shows an event-balanced subset of up to 6,000 actual pixels for performance; the generated CSV and GeoJSON retain all extracted pixels. The optional Earth Engine extraction is documented in [dataset_sources.md](docs/dataset_sources.md). No markers are shown when the generated, provenance-validated GeoJSON is absent. This layer is not a real-time observation or a current-risk prediction.
+
 ## Architecture
 
 - **Frontend:** React, Vite, React Router, Tailwind CSS, React Leaflet, Recharts.
 - **Backend:** Flask REST API, Flask-CORS, Joblib, pandas, scikit-learn.
 - **Geospatial/data pipeline:** GeoPandas, Rasterio, Shapely, source-specific collection and validation utilities.
 - **Monitoring persistence:** SQLite for local/single-instance use; use durable storage or a managed database for production persistence.
-- **Maps:** OpenStreetMap base tiles. Map markers are records, not inferred flood extents.
+- **Maps:** OpenStreetMap base tiles. Blue historical markers are sampled centers of source-verified GFD flood pixels; current model assessments remain a separate layer.
 
 The React application calls Flask using `VITE_API_URL`. The backend validates model artifacts and provenance before allowing prediction. Missing model/data requirements produce an unavailable response, not a substitute result.
 
@@ -89,6 +91,8 @@ Set values in local `.env` files or the hosting provider’s environment setting
 | `MONITORING_PRECIPITATION_INCREASE_ALERT_MM` | Render/backend | Optional operator-configured advisory threshold |
 | `EARTHDATA_USERNAME`, `EARTHDATA_PASSWORD` | Local acquisition environment | Optional protected NASA data acquisition credentials |
 | `COPERNICUS_ACCESS_TOKEN` | Local acquisition environment | Optional protected Copernicus data acquisition token |
+| `EARTHENGINE_PROJECT` | Local historical-pixel acquisition | Google Cloud project authorized for Earth Engine; use with a locally authenticated Earth Engine account |
+| `HISTORICAL_FLOOD_GEOJSON_PATH` | Render/backend | Path to the generated historical flood pixel GeoJSON mounted or provisioned for the backend |
 
 Monitoring write requests use `X-Monitoring-Token`; the operator enters the server-side token in the Monitoring & Alerts page, where it is stored for the current browser tab only.
 
@@ -102,6 +106,7 @@ Monitoring write requests use `X-Monitoring-Token`; the operator enters the serv
 - `GET /api/datasets/summary` — inventory readiness summary (not proof of acquisition)
 - `GET /api/dashboard/overview` — verified historical, training, and model status
 - `GET /api/flood/historical` — verified event records; optional `start_date`, `end_date`, `state`, and `district`
+- `GET /api/flood-risk/historical/coordinates` — validated GFD historical flood-pixel GeoJSON; returns `NO_DATA` with no markers when the generated dataset is absent
 - `GET /api/flood/model-status` — current and future model readiness
 - `GET /api/environmental-data?latitude=<lat>&longitude=<lon>` — Open-Meteo current/forecast context
 - `GET /api/environment/historical` — historical weather query with coordinates and date range

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from backend.app import create_app
@@ -75,6 +77,59 @@ def test_history_filter_applies_verified_district(tmp_path, client, monkeypatch)
     assert response.status_code == 200
     assert response.get_json()["count"] == 1
     assert response.get_json()["events"][0]["district"] == "Kamrup"
+
+
+def test_historical_pixel_endpoint_is_empty_without_generated_data(client, tmp_path):
+    client.application.config["HISTORICAL_FLOOD_GEOJSON_PATH"] = str(
+        tmp_path / "historical_flood_coordinates.geojson"
+    )
+
+    response = client.get("/api/flood-risk/historical/coordinates")
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "NO_DATA"
+    assert response.get_json()["features"] == []
+    assert "No historical markers are shown" in response.get_json()["message"]
+
+
+def test_historical_pixel_endpoint_returns_verified_geojson(client, tmp_path):
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [91.7, 26.1]},
+        "properties": {
+            "event_id": "3977",
+            "event_date": "2018-08-29",
+            "event_end_date": None,
+            "event_date_source_field": "system:time_start",
+            "duration_days": 3,
+            "clear_views_days": 2,
+            "clear_percentage": 50,
+            "flooded": 1,
+            "jrc_perm_water": 0,
+            "pixel_scale_m": 250,
+            "latitude": 26.1,
+            "longitude": 91.7,
+            "source_dataset": "GLOBAL_FLOOD_DB/MODIS_EVENTS/V1",
+            "source_url": "https://developers.google.com/earth-engine/datasets/catalog/GLOBAL_FLOOD_DB_MODIS_EVENTS_V1",
+            "source_license": "CC BY-NC 4.0",
+            "clip_boundary_source": "geoBoundaries gbOpen India ADM1",
+        },
+    }
+    path = tmp_path / "historical_flood_coordinates.geojson"
+    path.write_text(
+        json.dumps({"type": "FeatureCollection", "features": [feature]}),
+        encoding="utf-8",
+    )
+    client.application.config["HISTORICAL_FLOOD_GEOJSON_PATH"] = str(path)
+
+    response = client.get("/api/flood-risk/historical/coordinates")
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["status"] == "AVAILABLE"
+    assert payload["count"] == 1
+    assert payload["features"][0]["properties"]["event_id"] == "3977"
+    assert payload["license"] == "CC BY-NC 4.0"
 
 
 def test_prediction_validates_inputs_and_stays_gated_without_model(client):
