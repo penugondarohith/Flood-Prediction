@@ -14,6 +14,9 @@ SYSTEM_MODULES = {
     "historicalFloodDetection": "pending",
     "futureFloodPrediction": "pending",
     "openMeteoEnvironment": "implemented",
+    "persistentEnvironmentalMonitoring": "implemented",
+    "monitoringAlerting": "implemented",
+    "scheduledMonitoring": "implemented (disabled by default)",
     "trainingPreparation": "implemented",
     "geospatialRiskMapping": "pending",
     "datasetIngestion": "implemented",
@@ -55,7 +58,7 @@ def health():
     return jsonify({
         "status": "healthy",
         "service": "flask-backend",
-        "phase": 3,
+        "phase": 5,
     })
 
 
@@ -74,9 +77,9 @@ def project_info():
             "backend": ["Python", "Flask", "Flask-CORS"],
             "machineLearning": ["Scikit-learn"],
             "geospatial": ["GeoPandas", "Rasterio", "Shapely"],
-            "database": ["PostgreSQL", "PostGIS"],
+            "database": ["SQLite (Phase 5 monitoring)", "PostgreSQL", "PostGIS (planned)"],
         },
-        "phase": "Phase 3 - Environmental Data Integration",
+        "phase": "Phase 5 - Persistent Environmental Monitoring",
     })
 
 
@@ -133,7 +136,7 @@ def dataset_detail(dataset_id):
 @api_blueprint.get("/system-status")
 def system_status():
     return jsonify({
-        "phase": 3,
-        "phaseName": "Environmental Data Integration & Training Preparation",
+        "phase": 5,
+        "phaseName": "Persistent Environmental Monitoring",
         "modules": SYSTEM_MODULES,
     })

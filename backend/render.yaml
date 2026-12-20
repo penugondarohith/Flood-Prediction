@@ -10,3 +10,13 @@ services:
         value: production
       - key: CORS_ALLOWED_ORIGINS
         sync: false
+      - key: MONITORING_DATABASE_PATH
+        value: /var/data/monitoring.sqlite3
+      - key: MONITORING_API_TOKEN
+        sync: false
+      - key: MONITORING_ENABLE_SCHEDULER
+        value: "false"
+      - key: MONITORING_COLLECTION_INTERVAL_SECONDS
+        value: "900"
+      - key: MONITORING_MAX_OBSERVATION_AGE_MINUTES
+        value: "120"

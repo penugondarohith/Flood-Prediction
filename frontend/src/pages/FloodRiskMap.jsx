@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
 import { api } from "../services/api";
 
 export default function FloodRiskMap() {
@@ -11,6 +11,8 @@ export default function FloodRiskMap() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [monitoringLocations, setMonitoringLocations] = useState([]);
+  const [monitoringError, setMonitoringError] = useState("");
 
   async function loadLocations(filters = {}) {
     setLoading(true);
@@ -26,7 +28,12 @@ export default function FloodRiskMap() {
     }
   }
 
-  useEffect(() => { loadLocations(); }, []);
+  useEffect(() => {
+    loadLocations();
+    api.monitoringLocations()
+      .then((result) => setMonitoringLocations(result.locations || []))
+      .catch((requestError) => setMonitoringError(requestError.message));
+  }, []);
 
   const states = useMemo(
     () => [...new Set(records.map((record) => record.state).filter(Boolean))].sort(),
@@ -46,6 +53,9 @@ export default function FloodRiskMap() {
   const visibleRecords = stateFilter
     ? records.filter((record) => record.state === stateFilter)
     : records;
+  const visibleMonitoringLocations = stateFilter
+    ? monitoringLocations.filter((location) => location.state === stateFilter)
+    : monitoringLocations;
 
   return (
     <div>
@@ -98,9 +108,26 @@ export default function FloodRiskMap() {
               </Popup>
             </Marker>
           ))}
+          {visibleMonitoringLocations.map((location) => (
+            <CircleMarker
+              key={`monitoring-${location.id}`}
+              center={[location.latitude, location.longitude]}
+              radius={7}
+              pathOptions={{ color: "#0f766e", fillColor: "#2dd4bf", fillOpacity: 0.85 }}
+            >
+              <Popup>
+                <strong>Monitored location</strong>
+                <br />{location.name}
+                <br />{location.state || "State not recorded"}
+                <br />Monitoring point only; not a flood event or risk classification.
+              </Popup>
+            </CircleMarker>
+          ))}
         </MapContainer>
       </div>
       <p className="mt-2 text-xs text-slate-500">Displayed event markers: {visibleRecords.length}. OpenStreetMap provides the base map only.</p>
+      <p className="mt-1 text-xs text-teal-800">Teal circles: {visibleMonitoringLocations.length} active monitoring locations; they do not represent flood events or risk.</p>
+      {monitoringError && <p className="mt-1 text-xs text-amber-800">Monitoring-location overlay unavailable: {monitoringError}</p>}
     </div>
   );
 }

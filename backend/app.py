@@ -1,7 +1,10 @@
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from flask import Flask, jsonify
 from flask_cors import CORS
-from dotenv import load_dotenv
 
 try:
     from .config.settings import get_config
@@ -11,6 +14,9 @@ try:
     from .routes.training_routes import training_blueprint
     from .routes.prediction_routes import prediction_blueprint
     from .routes.flood_routes import flood_blueprint
+    from .routes.monitoring_routes import monitoring_blueprint, flood_risk_blueprint
+    from .services.monitoring_store import MonitoringStore
+    from .services.monitoring_scheduler import start_scheduler
 except ImportError:
     from config.settings import get_config
     from routes.api import api_blueprint
@@ -19,14 +25,18 @@ except ImportError:
     from routes.training_routes import training_blueprint
     from routes.prediction_routes import prediction_blueprint
     from routes.flood_routes import flood_blueprint
+    from routes.monitoring_routes import monitoring_blueprint, flood_risk_blueprint
+    from services.monitoring_store import MonitoringStore
+    from services.monitoring_scheduler import start_scheduler
 
 
-load_dotenv()
-
-
-def create_app(config_name=None):
+def create_app(config_name=None, overrides=None):
     app = Flask(__name__)
     app.config.from_object(get_config(config_name))
+    if overrides:
+        app.config.update(overrides)
+
+    MonitoringStore(app.config["MONITORING_DATABASE_PATH"]).initialize()
 
     allowed_origins = [
         origin.strip()
@@ -40,13 +50,16 @@ def create_app(config_name=None):
     app.register_blueprint(training_blueprint)
     app.register_blueprint(prediction_blueprint)
     app.register_blueprint(flood_blueprint)
+    app.register_blueprint(monitoring_blueprint)
+    app.register_blueprint(flood_risk_blueprint)
     register_error_handlers(app)
+    start_scheduler(app)
 
     @app.get("/")
     def application_info():
         return jsonify({
             "name": "Environmental Flood Detection & Geospatial Prediction System",
-            "status": "Phase 3 implementation",
+            "status": "Phase 5 monitoring foundation; model-driven flood predictions remain gated",
             "apiBase": "/api",
             "documentation": "/api/project-info",
         })

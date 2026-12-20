@@ -92,6 +92,8 @@ Set `VITE_API_URL=http://localhost:5000` in the frontend environment file.
 | GET | `/api/datasets` | Planned catalogue; none is asserted downloaded |
 | GET | `/api/system-status` | Module implementation status |
 
+Phase 5 monitoring routes, operator access, alert semantics, provider provenance, scheduler limitations, and durable-storage requirements are documented in [docs/phase5_monitoring.md](docs/phase5_monitoring.md).
+
 ## Testing
 
 From the project root:
@@ -156,6 +158,18 @@ See [docs/phase4_dashboard.md](docs/phase4_dashboard.md) for event-file and veri
 
 Current status: no verified Phase 3 model artifact, metadata, or validation report exists in the repository. No verified processed flood event file or training-observations CSV is present. Prediction endpoints return an unavailable status rather than producing a fallback prediction. Map and historical views show clear empty states until source-attributed records are installed in the documented processed-data schema.
 
+## Phase 5 - Persistent Environmental Monitoring
+
+The dashboard now supports a persistent SQLite monitoring registry, location selection on the India map, manually triggered Open-Meteo collection, current-estimate/forecast history, provider status, stale-data visibility, source-attributed advisory alerts, and alert acknowledgement. Monitoring markers are shown separately from historical flood events. Existing Open-Meteo request caching and the per-process request limit are reused.
+
+The collector currently retrieves Open-Meteo current/forecast model estimates and modelled river-discharge forecasts only. It does not claim direct gauge measurements or live observations from IMD/NASA/Sentinel/SRTM/WorldCover/OSM. No values are imputed. Rainfall alerts are optional operator-configured estimate thresholds, unset by default, and are not official warnings.
+
+The `MONITORING_ENABLE_SCHEDULER` setting defaults to false. SQLite is stored in the ignored `data/monitoring.sqlite3` by default; configure a durable Render disk or managed database before using it in production. Scheduler state uses a SQLite lease but is not a horizontally scaled job queue. Production write actions require the server-side `MONITORING_API_TOKEN`, entered by an operator for the current browser tab; it is never compiled into frontend code.
+
+The Phase 3 model gate remains unchanged. `/api/monitoring/risk-assessment` and `/api/flood/risk-assessment` save an assessment only if the verified model and training-data requirements pass. No qualifying model or verified training dataset is present, so risk assessment remains unavailable.
+
+See [docs/phase5_monitoring.md](docs/phase5_monitoring.md) for all monitoring routes, configuration, source-data labels, alert behavior, and deployment constraints.
+
 Model artifact storage: keep `current_flood_model.joblib`, `future_flood_model.joblib`, their matching `*_model_metadata.json` files, and `data/processed/training_observations.csv` outside Git if file size or licensing requires it. Metadata must include an artifact SHA-256, feature schema, exact workflow label definition, verified label counts, model version, documented evaluation metrics, and spatial/temporal validation evidence. Configure the files through an approved durable deployment storage mechanism before deployment; Render ephemeral filesystem storage is not suitable for durable model files.
 
 ## Project Roadmap
@@ -164,8 +178,8 @@ Model artifact storage: keep `current_flood_model.joblib`, `future_flood_model.j
 - Phase 2: Verified public data acquisition and catalogue ingestion
 - Phase 3: Preprocessing and label preparation
 - Phase 4: Interactive dashboard and model-gated geospatial views (implemented; model/data-dependent functionality remains unavailable)
-- Phase 5: Verified spatial/temporal model validation and operational prediction
-- Phase 6: Production database integration and deployment hardening
+- Phase 5: Persistent environmental monitoring foundation (implemented; durable production storage and external providers remain unconfigured)
+- Phase 6: Verified spatial/temporal model validation, operational prediction, and production database/deployment hardening
 
 ## Deployment
 

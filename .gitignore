@@ -39,6 +39,9 @@ logs/
 build/
 *.partial
 *.download
+*.sqlite
+*.sqlite3
+*.db
 data/raw/**/*
 data/processed/**/*
 !data/raw/**/

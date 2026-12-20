@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -10,6 +11,26 @@ class BaseConfig:
     CORS_ALLOWED_ORIGINS: str = os.getenv(
         "CORS_ALLOWED_ORIGINS",
         "http://localhost:5173,http://127.0.0.1:5173",
+    )
+    MONITORING_DATABASE_PATH: str = os.getenv(
+        "MONITORING_DATABASE_PATH",
+        str(Path(__file__).resolve().parents[2] / "data" / "monitoring.sqlite3"),
+    )
+    MONITORING_ENABLE_SCHEDULER: bool = os.getenv(
+        "MONITORING_ENABLE_SCHEDULER", "false"
+    ).strip().lower() == "true"
+    MONITORING_COLLECTION_INTERVAL_SECONDS: int = max(
+        60, int(os.getenv("MONITORING_COLLECTION_INTERVAL_SECONDS", "900"))
+    )
+    MONITORING_MAX_OBSERVATION_AGE_MINUTES: int = max(
+        1, int(os.getenv("MONITORING_MAX_OBSERVATION_AGE_MINUTES", "120"))
+    )
+    MONITORING_API_TOKEN: str = os.getenv("MONITORING_API_TOKEN", "")
+    MONITORING_HEAVY_RAINFALL_ALERT_MM_PER_HOUR: str = os.getenv(
+        "MONITORING_HEAVY_RAINFALL_ALERT_MM_PER_HOUR", ""
+    )
+    MONITORING_PRECIPITATION_INCREASE_ALERT_MM: str = os.getenv(
+        "MONITORING_PRECIPITATION_INCREASE_ALERT_MM", ""
     )
 
 

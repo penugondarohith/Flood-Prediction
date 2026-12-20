@@ -3,6 +3,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import PageState from "../components/PageState";
 import { useApi } from "../hooks/useApi";
 import { api } from "../services/api";
+import { Link } from "react-router-dom";
 
 const categories = ["All", "Rainfall", "Elevation", "Satellite Imagery", "Land Cover", "River Network", "Historical Flood Data"];
 
@@ -50,6 +51,10 @@ export default function EnvironmentalData() {
     <PageState loading={loading} error={error}>
       <h1 className="text-2xl font-bold text-navy">Environmental Data</h1>
       <p className="mt-2 text-sm text-slate-600">{inventory.note}</p>
+      <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-100 bg-cyan-50 p-4">
+        <p className="text-sm text-slate-700">Persisted environmental measurements, per-location trends, source freshness, and collection history are available in monitoring.</p>
+        <Link to="/monitoring" className="rounded bg-aqua px-4 py-2 text-sm text-white">Open monitoring history</Link>
+      </section>
       <section className="mt-5 rounded-lg bg-white p-5 shadow-sm">
         <h2 className="font-semibold text-navy">Historical rainfall series</h2>
         <p className="mt-1 text-sm text-slate-600">Open-Meteo archive reanalysis, not direct ground-station observations.</p>

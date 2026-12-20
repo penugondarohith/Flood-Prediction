@@ -2,6 +2,8 @@ import { NavLink, Outlet } from "react-router-dom";
 
 const links = [
   ["Dashboard", "/"],
+  ["Monitoring", "/monitoring"],
+  ["Alert Center", "/alerts"],
   ["Flood Detection", "/detection"],
   ["Flood Prediction", "/prediction"],
   ["Flood Risk Map", "/risk-map"],
@@ -16,7 +18,7 @@ export default function Layout() {
     <div className="min-h-screen lg:flex">
       <aside className="bg-navy text-white lg:w-64 lg:min-h-screen">
         <div className="px-5 py-5 border-b border-slate-600">
-          <p className="text-xs uppercase tracking-widest text-cyan-300">Phase 4</p>
+          <p className="text-xs uppercase tracking-widest text-cyan-300">Phase 5</p>
           <p className="mt-1 font-semibold">Flood Intelligence</p>
         </div>
         <nav className="grid grid-cols-2 gap-1 p-3 lg:block">
